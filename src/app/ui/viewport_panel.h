@@ -60,6 +60,7 @@ struct ViewportPanelInputs {
     // Called once per dirty selected entry at the top of the frame.
     std::function<void(int entry_idx)> on_update_display_image;
     std::function<void(int entry_idx)> on_upload_texture;
+    std::function<void()> on_update_source_tiles;
 
     // Save Viewport... toolbar button.  May be empty.
     std::function<void()> on_save_viewport;

@@ -212,6 +212,59 @@ TEST_CASE("DiffService uses proxy and byte-bounded visible tiles for large image
     REQUIRE(tile_bytes <= 64u * 64u * 4u);
     REQUIRE(up.live_count() ==
             1 + svc.slots()[0].texture_tiles.size());
+
+    const auto texture = svc.slots()[0].texture_tiles.front().texture;
+    const auto uploads = up.upload_count();
+    for (int i = 0; i < 3; ++i) {
+        svc.update_visible_tiles(entries, sel, {}, {region}, 64u * 64u * 4u);
+        REQUIRE(svc.slots()[0].texture_tiles.size() == 1);
+        CHECK(svc.slots()[0].texture_tiles.front().texture == texture);
+        CHECK(up.upload_count() == uploads);
+        CHECK(up.destroy_count() == 0);
+    }
+}
+
+TEST_CASE("DiffService reserves visible tiles across slots before prefetching",
+          "[diff_service][large_image]") {
+    FakeUploader up;
+    DiffService svc(up);
+    SelectionModel sel;
+    std::vector<ImageEntry> entries;
+    entries.push_back(make_entry("a.png", 192, 192, cv::Scalar(10, 20, 30)));
+    entries.push_back(make_entry("b.png", 192, 192, cv::Scalar(40, 50, 60)));
+    entries.push_back(make_entry("c.png", 192, 192, cv::Scalar(70, 80, 90)));
+    sel.insert(0);
+    sel.insert(1);
+    sel.insert(2);
+
+    std::string err;
+    svc.update(entries, sel, {}, err);
+    REQUIRE(svc.size() == 2);
+
+    const std::vector<idiff::VisibleImageRegion> regions = {
+        {0, 70, 70, 32, 32, true},
+        {1, 70, 70, 32, 32, true},
+    };
+    constexpr std::size_t tile_bytes = 64u * 64u * 4u;
+    svc.update_visible_tiles(entries, sel, {}, regions, 2 * tile_bytes);
+    for (const auto& slot : svc.slots()) {
+        REQUIRE(slot.texture_tiles.size() == 1);
+        CHECK(slot.texture_tiles.front().x == 64);
+        CHECK(slot.texture_tiles.front().y == 64);
+    }
+    CHECK(up.upload_count() == 4);
+    CHECK(up.destroy_count() == 0);
+
+    svc.update_visible_tiles(entries, sel, {}, regions, tile_bytes);
+    auto* retained = svc.slots()[0].texture_tiles.front().texture;
+    for (int i = 0; i < 3; ++i) {
+        svc.update_visible_tiles(entries, sel, {}, regions, tile_bytes);
+        REQUIRE(svc.slots()[0].texture_tiles.size() == 1);
+        CHECK(svc.slots()[0].texture_tiles.front().texture == retained);
+        CHECK(svc.slots()[1].texture_tiles.empty());
+        CHECK(up.upload_count() == 4);
+        CHECK(up.destroy_count() == 1);
+    }
 }
 
 TEST_CASE("DiffService::update destroys old textures before recomputing",

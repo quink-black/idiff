@@ -3,6 +3,7 @@ add_library(idiff_domain
     selection_model.cpp
     timeline_model.cpp
     diff_service.cpp
+    texture_tile_cache.cpp
     comparison_config_service.cpp
     group_key.cpp
     action_registry.cpp
