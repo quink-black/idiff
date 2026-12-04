@@ -246,6 +246,7 @@ private:
     void reload_all_images();
     void update_display_image(int index);
     void upload_texture(ImageEntry& entry);
+    void update_source_tiles();
     void compute_display_labels();
     void sort_entries_by_name();
     // Re-sort and refresh selection after the group mode changes at
@@ -415,7 +416,6 @@ private:
     // consumed by render_status_bar() to map the viewport's hover pixel
     // back to a concrete image.
     std::vector<int> viewport_slot_to_entry_;
-    std::uint64_t gpu_tile_tick_ = 0;
 
 #ifdef IDIFF_HAVE_RPC
     // JSON-RPC 2.0 server.  The dispatcher owns method handlers and is

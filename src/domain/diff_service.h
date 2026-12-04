@@ -135,7 +135,6 @@ private:
     ITextureUploader& uploader_;
     std::vector<DiffSlot> slots_;
     bool dirty_ = true;
-    std::uint64_t tile_tick_ = 0;
 };
 
 } // namespace idiff

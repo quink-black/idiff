@@ -2,7 +2,6 @@
 #define IDIFF_APP_TEXTURE_TYPES_H
 
 #include <cstddef>
-#include <cstdint>
 
 struct SDL_Texture;
 
@@ -19,7 +18,6 @@ struct TextureTile {
     int y = 0;
     int width = 0;
     int height = 0;
-    std::uint64_t last_used_frame = 0;
 };
 
 struct VisibleImageRegion {

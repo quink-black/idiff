@@ -4,6 +4,7 @@
 #include "core/channel_view.h"
 #include "core/depth_utils.h"
 #include "domain/selection_model.h"
+#include "domain/texture_tile_cache.h"
 #include "util/logger.h"
 // Required so unique_ptr<Image> stored on DiffSlot can be destroyed
 // when slots_ is cleared in this TU.
@@ -16,7 +17,6 @@
 
 #include <cstdint>
 #include <cmath>
-#include <limits>
 #include <utility>
 
 namespace idiff {
@@ -417,100 +417,47 @@ void DiffService::update_visible_tiles(
         1, std::min(
             limits.max_height > 0 ? limits.max_height : kTextureTileDimension,
             kTextureTileDimension));
-    ++tile_tick_;
-    int uploaded = 0;
-
+    std::vector<TextureTileSource> sources;
+    sources.reserve(slots_.size());
+    for (auto& slot : slots_) {
+        sources.push_back({&slot.texture_tiles, slot.tex_w, slot.tex_h, {}});
+    }
     for (const auto& region : regions) {
         if (!region.difference || region.slot < 0 ||
             region.slot >= static_cast<int>(slots_.size())) continue;
-        auto& slot = slots_[static_cast<std::size_t>(region.slot)];
+        const auto& slot = slots_[static_cast<std::size_t>(region.slot)];
         if (!slot.image ||
             (slot.image->mat().cols == slot.tex_w &&
              slot.image->mat().rows == slot.tex_h)) continue;
         if (slot.partner_entry_idx < 0 ||
             slot.partner_entry_idx >= static_cast<int>(entries.size())) continue;
-        const auto& partner_entry =
-            entries[static_cast<std::size_t>(slot.partner_entry_idx)];
-        if (!partner_entry.ensure_decoded()) continue;
-        const Image* partner = partner_entry.display_image
-            ? partner_entry.display_image.get() : partner_entry.image.get();
-        if (!partner) continue;
-
-        const int first_x = std::max(0, region.x / tile_w - 1);
-        const int first_y = std::max(0, region.y / tile_h - 1);
-        const int last_x = std::min(
-            (slot.tex_w - 1) / tile_w,
-            (region.x + region.width - 1) / tile_w + 1);
-        const int last_y = std::min(
-            (slot.tex_h - 1) / tile_h,
-            (region.y + region.height - 1) / tile_h + 1);
-        for (int ty = first_y; ty <= last_y; ++ty) {
-            for (int tx = first_x; tx <= last_x; ++tx) {
-                const int x = tx * tile_w;
-                const int y = ty * tile_h;
-                auto existing = std::find_if(
-                    slot.texture_tiles.begin(), slot.texture_tiles.end(),
-                    [&](const TextureTile& tile) {
-                        return tile.x == x && tile.y == y;
-                    });
-                if (existing != slot.texture_tiles.end()) {
-                    existing->last_used_frame = tile_tick_;
-                    continue;
-                }
-                if (uploaded >= 4) continue;
-                const int width = std::min(tile_w, slot.tex_w - x);
-                const int height = std::min(tile_h, slot.tex_h - y);
-                const cv::Rect roi(x, y, width, height);
-                cv::Mat heat = heatmap_region(
-                    scaled_region(ref->mat(), slot.tex_w, slot.tex_h, roi),
-                    scaled_region(partner->mat(), slot.tex_w, slot.tex_h, roi),
-                    opts, slot.normalization_max);
-                cv::Mat rgba = convert_to_rgba8(heat);
-                if (rgba.empty()) continue;
-                UploadRequest request;
-                request.pixels = rgba.ptr<std::uint8_t>();
-                request.width = rgba.cols;
-                request.height = rgba.rows;
-                request.channels = 4;
-                request.row_stride = rgba.step[0];
-                request.linear_filter = false;
-                SDL_Texture* texture = uploader_.upload(request);
-                if (!texture) continue;
-                slot.texture_tiles.push_back(
-                    {texture, x, y, width, height, tile_tick_});
-                ++uploaded;
-            }
-        }
+        sources[region.slot].visible = region;
     }
 
-    auto bytes = [](const TextureTile& tile) {
-        return static_cast<std::size_t>(tile.width) *
-               static_cast<std::size_t>(tile.height) * 4u;
-    };
-    std::size_t total = 0;
-    for (const auto& slot : slots_) {
-        for (const auto& tile : slot.texture_tiles) total += bytes(tile);
-    }
-    while (total > gpu_budget_bytes) {
-        DiffSlot* owner = nullptr;
-        std::size_t oldest_index = 0;
-        std::uint64_t oldest_tick = std::numeric_limits<std::uint64_t>::max();
-        for (auto& slot : slots_) {
-            for (std::size_t i = 0; i < slot.texture_tiles.size(); ++i) {
-                if (slot.texture_tiles[i].last_used_frame < oldest_tick) {
-                    oldest_tick = slot.texture_tiles[i].last_used_frame;
-                    owner = &slot;
-                    oldest_index = i;
-                }
-            }
-        }
-        if (!owner) break;
-        total -= bytes(owner->texture_tiles[oldest_index]);
-        uploader_.destroy(owner->texture_tiles[oldest_index].texture);
-        owner->texture_tiles.erase(
-            owner->texture_tiles.begin() +
-            static_cast<std::ptrdiff_t>(oldest_index));
-    }
+    update_texture_tiles(sources, tile_w, tile_h, gpu_budget_bytes, uploader_,
+        [&](std::size_t index, const TextureTile& tile) -> SDL_Texture* {
+            const auto& slot = slots_[index];
+            const auto& entry = entries[static_cast<std::size_t>(slot.partner_entry_idx)];
+            if (!entry.ensure_decoded()) return nullptr;
+            const auto* partner = entry.display_image ? entry.display_image.get() : entry.image.get();
+            if (!partner) return nullptr;
+
+            const cv::Rect roi(tile.x, tile.y, tile.width, tile.height);
+            const cv::Mat heat = heatmap_region(
+                scaled_region(ref->mat(), slot.tex_w, slot.tex_h, roi),
+                scaled_region(partner->mat(), slot.tex_w, slot.tex_h, roi),
+                opts, slot.normalization_max);
+            const cv::Mat rgba = convert_to_rgba8(heat);
+            if (rgba.empty()) return nullptr;
+            UploadRequest request;
+            request.pixels = rgba.ptr<std::uint8_t>();
+            request.width = rgba.cols;
+            request.height = rgba.rows;
+            request.channels = 4;
+            request.row_stride = rgba.step[0];
+            request.linear_filter = false;
+            return uploader_.upload(request);
+        }, 4);
 }
 
 void DiffService::upload_slot(DiffSlot& slot) {

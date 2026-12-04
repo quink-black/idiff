@@ -48,6 +48,8 @@ void render_viewport_panel(const ViewportPanelInputs& in) {
         }
     }
 
+    if (in.on_update_source_tiles) in.on_update_source_tiles();
+
     {
         DiffService::Options opts;
         opts.amplification = *in.diff_amplification;
