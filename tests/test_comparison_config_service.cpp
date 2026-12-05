@@ -29,6 +29,7 @@
 #include <fstream>
 #include <random>
 #include <string>
+#include <system_error>
 #include <vector>
 
 namespace fs = std::filesystem;
@@ -451,31 +452,100 @@ TEST_CASE("load: relative paths are literal file names",
 
 TEST_CASE("load: relative paths never match a renamed sibling",
           "[comparison_config_service]") {
+    // A path segment is used as written, so a sibling whose name only
+    // matches after the URL sanitizer rewrote a character must never
+    // stand in for the file the path names.  The sanitizer rewrites
+    // '<', '>', ':', '"', '\\', '|', '?', '*', '/', every control
+    // character and DEL (0x7F); of those DEL is the only one every
+    // platform accepts in a file name, so the real file carries it and
+    // "a_b.png" is the name sanitizing would produce.
     TempDir tmp;
+    const std::string del = "\x7F";
     auto json_path = tmp.path() / "sub" / "compare.json";
-    auto real = tmp.path() / "sub" / "set" / "a?b.png";
+    auto real = tmp.path() / "sub" / "set" / ("a" + del + "b.png");
     auto decoy = tmp.path() / "sub" / "set" / "a_b.png";
-    write_text(json_path, R"({"groups": [{"name": "g", "items": [
-        {"url": "set/a?b.png", "title": "Q"},
-        {"url": "../outside.png", "title": "U"},
-        {"url": "..\\..\\outside.png", "title": "W"},
-        {"url": "C:/outside.png", "title": "D"}
+    // The URL is spliced in because a raw string literal cannot carry
+    // the DEL byte.
+    write_text(json_path,
+               R"({"groups": [{"name": "g", "items": [
+        {"url": "set/a)" + del + R"(b.png", "title": "Q"}
     ]}]})");
     write_text(real, "real bytes");
     write_text(decoy, "decoy bytes");
-    write_text(tmp.path() / "outside.png", "outside bytes");
-    // Decoys that exist on POSIX under the literal names; an
-    // implementation that accepts these strings would load them.
-    write_text(tmp.path() / "sub" / "..\\..\\outside.png", "decoy");
-    write_text(tmp.path() / "sub" / "C:" / "outside.png", "decoy");
 
     ComparisonConfigService svc;
     REQUIRE(svc.load(json_path.string()).ok);
     auto result = svc.switch_to(0);
 
-    REQUIRE(result.failures == 3);
+    REQUIRE(result.failures == 0);
     REQUIRE(result.entries.size() == 1);
     REQUIRE(result.entries[0].local_path == real.string());
+}
+
+TEST_CASE("load: a question mark belongs to the file name",
+          "[comparison_config_service]") {
+    // '?' delimits a query in a URL and is rewritten to '_' by the URL
+    // sanitizer; in a path it is an ordinary character.  Windows cannot
+    // create a file whose name contains '?', so there the path has to
+    // fail rather than fall back to the name a query split or a
+    // sanitized segment would produce.
+    TempDir tmp;
+    auto json_path = tmp.path() / "sub" / "compare.json";
+    auto real = tmp.path() / "sub" / "set" / "a?b.png";
+    auto stripped = tmp.path() / "sub" / "set" / "a.png";
+    auto sanitized = tmp.path() / "sub" / "set" / "a_b.png";
+    write_text(json_path, R"({"groups": [{"name": "g", "items": [
+        {"url": "set/a?b.png", "title": "Q"}
+    ]}]})");
+    write_text(real, "real bytes");
+    write_text(stripped, "query-stripped bytes");
+    write_text(sanitized, "sanitized bytes");
+
+    std::error_code ec;
+    const bool real_exists = fs::is_regular_file(real, ec);
+
+    ComparisonConfigService svc;
+    REQUIRE(svc.load(json_path.string()).ok);
+    auto result = svc.switch_to(0);
+
+    REQUIRE(result.entries.size() == (real_exists ? 1u : 0u));
+    REQUIRE(result.failures == (real_exists ? 0u : 1u));
+    for (const auto& entry : result.entries) {
+        REQUIRE(fs::path(entry.local_path) != stripped);
+        REQUIRE(fs::path(entry.local_path) != sanitized);
+    }
+}
+
+TEST_CASE("load: a relative path cannot leave the JSON directory",
+          "[comparison_config_service]") {
+    // The JSON sits three directories deep so that every escape lands
+    // inside the temp dir on both platforms: "../outside.png" reaches
+    // <tmp>/a/b/outside.png, and "..\..\outside.png" read with
+    // backslashes as separators reaches <tmp>/a/outside.png.
+    TempDir tmp;
+    auto json_path = tmp.path() / "a" / "b" / "sub" / "compare.json";
+    write_text(json_path, R"({"groups": [{"name": "g", "items": [
+        {"url": "../outside.png", "title": "U"},
+        {"url": "..\\..\\outside.png", "title": "W"},
+        {"url": "C:/outside.png", "title": "D"}
+    ]}]})");
+    write_text(tmp.path() / "a" / "b" / "outside.png", "decoy");
+    write_text(tmp.path() / "a" / "outside.png", "decoy");
+#ifndef _WIN32
+    // POSIX treats a backslash and a drive prefix as ordinary name
+    // characters, so these decoys exist under the names the URLs carry.
+    // Windows resolves both to paths outside the temp dir and cannot
+    // stage them.
+    write_text(tmp.path() / "a" / "b" / "sub" / "..\\..\\outside.png", "decoy");
+    write_text(tmp.path() / "a" / "b" / "sub" / "C:" / "outside.png", "decoy");
+#endif
+
+    ComparisonConfigService svc;
+    REQUIRE(svc.load(json_path.string()).ok);
+    auto result = svc.switch_to(0);
+
+    REQUIRE(result.entries.empty());
+    REQUIRE(result.failures == 3);
 }
 
 TEST_CASE("load: an encoded slash cannot leave the JSON directory",
