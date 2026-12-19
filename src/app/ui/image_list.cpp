@@ -14,6 +14,120 @@
 
 namespace idiff {
 
+namespace {
+
+struct TagColor {
+    const char* name;
+    ImU32 value;
+};
+
+constexpr TagColor palette[] = {
+    {"Rose",   IM_COL32(194,  89, 105, 255)},
+    {"Ochre",  IM_COL32(173, 124,  42, 255)},
+    {"Teal",   IM_COL32( 38, 144, 119, 255)},
+    {"Blue",   IM_COL32( 66, 129, 190, 255)},
+    {"Violet", IM_COL32(149, 103, 189, 255)},
+};
+
+void color_dot(int i) {
+    const float h = ImGui::GetTextLineHeight();
+    const auto p = ImGui::GetCursorScreenPos();
+    ImGui::Dummy(ImVec2(h, h));
+    ImGui::GetWindowDrawList()->AddCircleFilled(
+        ImVec2(p.x + h / 2, p.y + h / 2), h * 0.39f, palette[i].value);
+    ImGui::SetItemTooltip("%s", palette[i].name);
+}
+
+void flag_controls(ImageTags& tags) {
+    ImGui::TextDisabled("Colors");
+    for (int i = 0; i < 5; ++i) {
+        color_dot(i);
+        ImGui::SameLine();
+        bool checked = tags.colors[i];
+        if (ImGui::Checkbox(palette[i].name, &checked)) tags.colors.flip(i);
+    }
+    ImGui::TextDisabled("Numbers");
+    for (int i = 0; i < 9; ++i) {
+        if (i % 3) ImGui::SameLine();
+        bool checked = tags.numbers[i];
+        if (ImGui::Checkbox(std::to_string(i + 1).c_str(), &checked))
+            tags.numbers.flip(i);
+    }
+}
+
+void label_controls(ImageTags& tags, const std::set<std::string>& choices) {
+    int id = 0;
+    for (const auto& label : choices) {
+        ImGui::PushID(id++);
+        bool checked = tags.labels.count(label) != 0;
+        if (ImGui::Checkbox("##label", &checked)) {
+            if (checked) tags.labels.insert(label);
+            else tags.labels.erase(label);
+        }
+        ImGui::SameLine();
+        ImGui::TextUnformatted(label.c_str());
+        ImGui::PopID();
+    }
+}
+
+std::set<std::string> all_labels(const std::vector<ImageEntry>& entries) {
+    std::set<std::string> result;
+    for (const auto& entry : entries)
+        result.insert(entry.tags.labels.begin(), entry.tags.labels.end());
+    return result;
+}
+
+void tag_editor(ImageTags& tags, const ImageListInputs& in) {
+    if (ImGui::IsWindowAppearing()) in.tag_input[0] = '\0';
+    flag_controls(tags);
+    ImGui::TextDisabled("Text tags");
+    ImGui::SetNextItemWidth(ImGui::GetFontSize() * 12);
+    const bool enter = ImGui::InputTextWithHint("##tag", "New tag", in.tag_input,
+        ImageListInputs::tag_capacity, ImGuiInputTextFlags_EnterReturnsTrue);
+    ImGui::SameLine();
+    if (ImGui::Button("Add") || enter) {
+        tags.add_label(in.tag_input);
+        in.tag_input[0] = '\0';
+    }
+    label_controls(tags, all_labels(*in.entries));
+    if (ImGui::Button("Clear tags")) tags = {};
+}
+
+void tag_filter(ImageTags& filter, const std::vector<ImageEntry>& entries) {
+    if (entries.empty()) filter = {};
+    if (ImGui::Button("Filter tags")) ImGui::OpenPopup("tag_filter");
+    if (ImGui::BeginPopup("tag_filter")) {
+        ImGui::TextDisabled("Match any selected tag");
+        flag_controls(filter);
+        auto choices = all_labels(entries);
+        choices.insert(filter.labels.begin(), filter.labels.end());
+        if (!choices.empty()) ImGui::TextDisabled("Text tags");
+        label_controls(filter, choices);
+        ImGui::EndPopup();
+    }
+    if (!filter.empty()) {
+        ImGui::SameLine();
+        if (ImGui::Button("Reset")) filter = {};
+    }
+}
+
+void tag_summary(const ImageTags& tags) {
+    ImGui::Indent();
+    for (int i = 0; i < 5; ++i) {
+        if (!tags.colors[i]) continue;
+        color_dot(i);
+        ImGui::SameLine(0, 2);
+    }
+    std::string text;
+    for (int i = 0; i < 9; ++i)
+        if (tags.numbers[i]) text += "[" + std::to_string(i + 1) + "] ";
+    for (const auto& label : tags.labels) text += "#" + label + " ";
+    ImGui::TextWrapped("%s", text.c_str());
+    ImGui::Unindent();
+}
+
+} // namespace
+
 void render_image_list(const ImageListInputs& in) {
     auto& entries = *in.entries;
     auto& selection = *in.selection;
@@ -171,6 +285,7 @@ void render_image_list(const ImageListInputs& in) {
 
     ImGui::Separator();
 
+    tag_filter(*in.tag_filter, entries);
     if (!selection.empty()) {
         ImGui::TextColored(ImVec4(0.40f, 0.80f, 1.00f, 1.00f),
                            "%zu selected", selection.size());
@@ -221,16 +336,18 @@ void render_image_list(const ImageListInputs& in) {
             }
         }
 
+        int previous = -1;
         int group_color_idx = 0;  // alternates at each group boundary
 
         for (int i = 0; i < static_cast<int>(entries.size()); i++) {
             auto& entry = entries[i];
+            if (!entry.tags.matches(*in.tag_filter)) continue;
             ImGui::PushID(i);
 
             // Group-mode visual indicators: separator between groups
             // and alternating row tint.
             if (group_mode) {
-                if (i > 0 && group_keys[i] != group_keys[i - 1]) {
+                if (previous >= 0 && group_keys[i] != group_keys[previous]) {
                     ImGui::Separator();
                     ++group_color_idx;
                 }
@@ -242,16 +359,13 @@ void render_image_list(const ImageListInputs& in) {
                                  p_min.y + row_h);
                     ImDrawList* dl = ImGui::GetWindowDrawList();
                     dl->AddRectFilled(p_min, p_max,
-                        IM_COL32(40, 40, 48, 255));
+                        ImGui::GetColorU32(ImGuiCol_Text, 0.06f));
                 }
             }
 
+            previous = i;
             bool is_sel = selection.contains(i);
             const char* ref_tag = (i == ref_idx) ? "Ref" : nullptr;
-
-            if (is_sel) {
-                ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.40f, 0.80f, 1.00f, 1.00f));
-            }
 
             bool checked = is_sel;
             if (ImGui::Checkbox("##sel", &checked) && in.on_click_entry) {
@@ -274,9 +388,19 @@ void render_image_list(const ImageListInputs& in) {
                 ImGui::SameLine();
             }
 
+            if (ImGui::SmallButton("Tags##edit")) ImGui::OpenPopup("edit_tags");
+            if (ImGui::BeginPopup("edit_tags")) {
+                tag_editor(entry.tags, in);
+                ImGui::EndPopup();
+            }
+            ImGui::SameLine();
+
             // Selectable for the label -- also serves as drag source/target
+            if (is_sel)
+                ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.40f, 0.80f, 1.00f, 1.00f));
             ImGui::Selectable(entry.display_label.c_str(), is_sel,
                               ImGuiSelectableFlags_AllowOverlap);
+            if (is_sel) ImGui::PopStyleColor();
 
             // Shift+click on the Selectable triggers range selection.
             // Plain click toggles the entry (or group) and updates the
@@ -316,6 +440,10 @@ void render_image_list(const ImageListInputs& in) {
             }
 
             if (ImGui::BeginPopupContextItem("entry_ctx")) {
+                if (ImGui::BeginMenu("Tags")) {
+                    tag_editor(entry.tags, in);
+                    ImGui::EndMenu();
+                }
                 // Only YUV streams can have their decoder parameters
                 // re-edited after load; other sources (still images)
                 // don't have user-visible parameters.
@@ -401,12 +529,12 @@ void render_image_list(const ImageListInputs& in) {
                 ImGui::EndPopup();
             }
 
-            if (is_sel) {
-                ImGui::PopStyleColor();
-            }
-
+            if (i < static_cast<int>(entries.size()) && !entries[i].tags.empty())
+                tag_summary(entries[i].tags);
             ImGui::PopID();
         }
+        if (previous < 0 && !in.tag_filter->empty())
+            ImGui::TextDisabled("No matching media");
     }
     ImGui::EndChild();
 

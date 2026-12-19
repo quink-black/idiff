@@ -1636,6 +1636,27 @@ TEST_CASE("Pairwise clicks keep a fixed reference", "[controller][pairwise]") {
         REQUIRE(selection.indices() == std::set<int>{expected, candidate});
     };
 
+    SECTION("number shortcuts respect the filter and protect the paired reference") {
+        controller.set_group_mode(idiff::GroupMode::None);
+        controller.click_in_group(0);
+        controller.click_in_group(1);
+        auto& ref = controller.library().at(0).tags;
+        auto& candidate = controller.library().at(1).tags;
+        ref.colors.set(0);
+        const auto filter = ref;
+        controller.toggle_number_tag(1, filter);
+        CHECK(ref.numbers[0]);
+        CHECK(candidate.empty());
+        controller.mark_as_reference(0);
+        controller.set_pairwise_mode(true);
+        controller.toggle_number_tag(9, {});
+        CHECK_FALSE(ref.numbers[8]);
+        CHECK(candidate.numbers[8]);
+        controller.toggle_number_tag(9, {});
+        CHECK(candidate.empty());
+        check_pair(0, 1);
+    }
+
     SECTION("flat mode keeps multi-selection until enabled and resumes on disable") {
         controller.set_group_mode(idiff::GroupMode::None);
         REQUIRE_FALSE(controller.pairwise_mode());

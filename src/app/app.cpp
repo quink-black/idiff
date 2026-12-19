@@ -139,6 +139,8 @@ struct App::State {
     bool show_image_list = true;
     GroupMode group_mode = GroupMode::ByName;
     int last_clicked_index = -1;  // anchor for Shift+click range select
+    ImageTags tag_filter;
+    char tag_input[ImageListInputs::tag_capacity]{};
     int sidebar_tab = 0;
 
     // Difference-mode options (heatmap color scheme and amplification).
@@ -814,7 +816,12 @@ void App::frame() {
                     ChannelViewMode::U,
                 };
                 for (int i = 0; i < 9; ++i) {
-                    if (ImGui::IsKeyPressed(static_cast<ImGuiKey>(ImGuiKey_1 + i))) {
+                    const auto key = static_cast<ImGuiKey>(ImGuiKey_1 + i);
+                    if (io.KeyMods == ImGuiMod_Ctrl && ImGui::IsKeyPressed(key, false)) {
+                        controller_->toggle_number_tag(i + 1, state_->tag_filter);
+                        break;
+                    }
+                    if (io.KeyMods == 0 && ImGui::IsKeyPressed(key)) {
                         state_->viewport->set_channel_view_mode(kModeMap[i]);
                         for (int s : selection_->indices()) {
                             if (s >= 0 && s < static_cast<int>(entries_view().size())) {
@@ -1741,6 +1748,8 @@ void App::render_toolbar() {
 
 void App::render_image_list() {
     ImageListInputs in;
+    in.tag_filter = &state_->tag_filter;
+    in.tag_input = state_->tag_input;
     in.entries = &entries_view();
     in.selection = selection_;
     in.pairwise_mode = controller_->pairwise_mode();

@@ -6,6 +6,7 @@
 
 #include "domain/action_registry.h"
 #include "domain/group_key.h"
+#include "domain/image_tags.h"
 
 namespace idiff {
 
@@ -16,6 +17,9 @@ struct ImageEntry;
 // Inputs to render_image_list.  Pointers are non-owning views; the
 // host owns lifetime and must keep them alive across the call.
 struct ImageListInputs {
+    ImageTags* tag_filter;
+    char* tag_input;
+    static constexpr int tag_capacity = 128;
     std::vector<ImageEntry>* entries;
     const SelectionModel* selection;
     const ComparisonConfigService* comparison_config;

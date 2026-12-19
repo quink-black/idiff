@@ -9,6 +9,7 @@
 #include "core/metrics_engine.h"
 #include "domain/comparison_config_service.h"
 #include "domain/group_key.h"
+#include "domain/image_tags.h"
 
 #include <functional>
 #include <memory>
@@ -130,6 +131,7 @@ struct ImageEntry {
     // selection change; loaded when the image is shown again.
     std::vector<Measurement> measurements;
     int next_measurement_id = 1;
+    ImageTags tags;
 };
 
 // One heatmap comparing A to a specific partner entry.  The partner index

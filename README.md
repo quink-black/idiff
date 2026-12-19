@@ -22,6 +22,21 @@ The image-list header offers a grouping combo (**No Grouping** /
 same-named files across directories compare as a unit, or by parent
 directory for same-folder batches.
 
+### Image tags
+
+Click **Tags** beside a file in **Media List**, or right-click its name and
+choose **Tags**. Combine any of five colors, numbers 1–9 and text labels.
+Press Enter to add a label. Uncheck a tag to remove it.
+
+**Ctrl+1** through **Ctrl+9** toggle a number on each selected row that
+matches the current filter. In Pairwise mode the shortcut targets the
+candidate when present. Plain digits still switch channels.
+
+Choose **Filter tags** to show files matching **any** checked tag. **Reset**
+shows all files. Filtering leaves the comparison and selection intact, so
+**Remove Selected** also affects hidden selections. Tags survive sorting and
+reloads until you remove the file or close idiff. Source files are unchanged.
+
 ### Pairwise mode
 
 Right-click an image, choose **Mark as Reference**, then enable
@@ -163,7 +178,7 @@ instances, or pin one with `IDIFF_PID=<pid>`. See
 
 ### GitHub Actions
 
-Run **Build** with a version such as `0.7.0` to test Linux, macOS and
+Run **Build** with a version such as `0.8.0` to test Linux, macOS and
 Windows. Download the `idiff-windows` artifact and extract the enclosed
 ZIP before starting `idiff.exe`. The version is embedded in the executable.
 Windows requires the Visual C++ x64 runtime.
@@ -171,7 +186,7 @@ Windows requires the Visual C++ x64 runtime.
 **Release** calls the same build and also packages the macOS app.
 Enter a version and leave **Publish a GitHub Release** unchecked for a
 dry run. Check it to publish the tested archives for the selected commit.
-Pushing a tag such as `v0.7.0` publishes automatically after all jobs pass.
+Pushing a tag such as `v0.8.0` publishes automatically after all jobs pass.
 
 ### Prerequisites
 
@@ -235,6 +250,7 @@ cmake --build build --config Release
 | `Ctrl+S` | Save viewport |
 | `F5` | Reload all |
 | `0` / `F` | Fit to content |
+| `Ctrl+1`–`Ctrl+9` | Toggle numeric tags |
 | `1`–`9` | Channel view (1=all, 2=RGB, 3=R, 4=G, 5=B, 6=Alpha, 7=Alpha contour, 8=Y, 9=U) |
 | `Space` | Timeline play/pause (with multi-frame media loaded) |
 | `←` / `→` | Step one frame (with multi-frame media loaded) |

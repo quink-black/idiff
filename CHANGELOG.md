@@ -4,6 +4,14 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-19
+
+### Added
+
+- **Media List tags** combine five colors, numeric flags (Ctrl+1 through
+  Ctrl+9) and text labels. Filter by any combination without changing the
+  active comparison. Tags last while the media remains open.
+
 ## [0.7.0] - 2026-12-19
 
 ### Added
