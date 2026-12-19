@@ -1,8 +1,26 @@
-name: CI
+name: Build
 
 on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Build version (X.Y.Z)
+        required: true
+        type: string
+  workflow_call:
+    inputs:
+      version:
+        required: true
+        type: string
+      package_macos:
+        type: boolean
+        default: false
+    outputs:
+      version:
+        value: ${{ jobs.version.outputs.number }}
   push:
     branches: [master, dev]
+    paths-ignore: ['.github/workflows/release.yml']
   pull_request:
     branches: [master, dev]
 
@@ -10,10 +28,34 @@ permissions:
   contents: read
 
 jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      number: ${{ steps.validate.outputs.number }}
+    steps:
+      - id: validate
+        env:
+          VERSION: ${{ inputs.version || '0.6.0' }}
+        run: |
+          number=${VERSION#v}
+          if [[ ! $number =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Expected X.Y.Z or vX.Y.Z"
+            exit 1
+          fi
+          IFS=. read -r major minor patch <<< "$number"
+          for part in "$major" "$minor" "$patch"; do
+            if [[ $part == 0?* || ${#part} -gt 5 || $part -gt 65535 ]]; then
+              echo "::error::Windows version components must be 0 to 65535 without leading zeros"
+              exit 1
+            fi
+          done
+          echo "number=$number" >> "$GITHUB_OUTPUT"
+
   # ----------------------------------------------------------------
   # macOS -- Homebrew, ImageMagick (default backend)
   # ----------------------------------------------------------------
   macos:
+    needs: version
     name: macOS (ImageMagick)
     runs-on: macos-latest
     steps:
@@ -22,9 +64,14 @@ jobs:
       - name: Install dependencies
         run: brew install opencv imagemagick libraw sdl2 ffmpeg
 
+      - name: Install disk image tool
+        if: inputs.package_macos
+        run: brew install create-dmg
+
       - name: Configure
         run: |
           cmake -B build \
+            -DIDIFF_VERSION=${{ needs.version.outputs.number }} \
             -DCMAKE_BUILD_TYPE=Release \
             -DIDIFF_WITH_FFMPEG=ON \
             -DIDIFF_BUILD_TESTS=ON
@@ -34,7 +81,89 @@ jobs:
 
       - name: Test
         working-directory: build
-        run: ctest --output-on-failure -C Release -j "$(sysctl -n hw.ncpu)"
+        run: ctest --no-tests=error --output-on-failure -C Release -j "$(sysctl -n hw.ncpu)"
+
+      - name: Package (bundle dylibs into .app)
+        if: inputs.package_macos
+        run: cmake --build build --target idiff_package
+
+      - name: Sanity-check bundle is self-contained
+        # Fail early if anything still points into /opt/homebrew or
+        # /usr/local -- that would mean end users need Homebrew to run.
+        if: inputs.package_macos
+        run: |
+          set -e
+          APP=build/src/app/idiff.app
+          echo '== main exe =='
+          otool -L "$APP/Contents/MacOS/idiff"
+          echo '== scanning for relocatable-prefix leaks =='
+          leaks=$(
+            { otool -L "$APP/Contents/MacOS/idiff";
+              for f in "$APP"/Contents/Frameworks/*.dylib; do otool -L "$f"; done;
+            } | grep -E '/opt/homebrew|/usr/local' || true
+          )
+          if [ -n "$leaks" ]; then
+            echo "Bundle still references non-system libraries:"
+            echo "$leaks"
+            exit 1
+          fi
+          echo 'Bundle is clean.'
+
+      - name: Stage distributable tree (.app + install.command + MCP shim)
+        # Lay out everything we'll ship next to the .app so both the dmg
+        # and the zip can share one tree. install.command is a
+        # double-clickable helper that strips com.apple.quarantine and
+        # copies the app to /Applications, which is the least painful
+        # workaround for users who don't have an Apple Developer ID.
+        # idiff-mcp/ is the Python MCP shim (pure source, no build
+        # artifacts) that lets AI agents drive idiff over its JSON-RPC
+        # socket. Users run setup.sh inside it to provision a local
+        # venv after extracting the archive.
+        if: inputs.package_macos
+        run: |
+          set -e
+          mkdir -p dist/stage
+          cp -R build/src/app/idiff.app dist/stage/
+          cp scripts/macos_install.command dist/stage/install.command
+          chmod +x dist/stage/install.command
+          rsync -a --exclude='.venv' --exclude='__pycache__' \
+              tools/idiff-mcp dist/stage/
+
+      - name: Build .dmg
+        if: inputs.package_macos
+        run: |
+          mkdir -p dist
+          create-dmg \
+            --volname "idiff" \
+            --window-size 520 320 \
+            --icon-size 96 \
+            --icon idiff.app 120 140 \
+            --icon install.command 260 140 \
+            --app-drop-link 400 140 \
+            "dist/idiff-v${{ needs.version.outputs.number }}-macos.dmg" \
+            dist/stage
+
+      - name: Build .zip
+        # `ditto -c -k --keepParent` preserves macOS resource forks and
+        # extended attributes and is what Apple recommends for zipping
+        # .app bundles. Compared to `zip -r`, the resulting archive is
+        # more likely to round-trip through Safari/Finder without losing
+        # the Info.plist / code signature.
+        if: inputs.package_macos
+        run: |
+          set -e
+          ZIP="dist/idiff-v${{ needs.version.outputs.number }}-macos.zip"
+          ditto -c -k --sequesterRsrc --keepParent dist/stage "$ZIP"
+
+      - name: Upload workflow artifact
+        if: inputs.package_macos
+        uses: actions/upload-artifact@v4
+        with:
+          name: idiff-macos
+          path: |
+            dist/*.dmg
+            dist/*.zip
+          if-no-files-found: error
 
   # ----------------------------------------------------------------
   # Linux -- apt, ImageMagick (default backend)
@@ -47,6 +176,7 @@ jobs:
   # on the macOS and Windows jobs to cover the video backend.
   # ----------------------------------------------------------------
   linux:
+    needs: version
     name: Linux (ImageMagick, no FFmpeg)
     runs-on: ubuntu-latest
     steps:
@@ -66,6 +196,7 @@ jobs:
       - name: Configure
         run: |
           cmake -B build \
+            -DIDIFF_VERSION=${{ needs.version.outputs.number }} \
             -DCMAKE_BUILD_TYPE=Release \
             -DIDIFF_WITH_FFMPEG=OFF \
             -DIDIFF_BUILD_TESTS=ON
@@ -75,68 +206,67 @@ jobs:
 
       - name: Test
         working-directory: build
-        run: ctest --output-on-failure -j "$(nproc)"
+        run: ctest --no-tests=error --output-on-failure -j "$(nproc)"
 
-  # ----------------------------------------------------------------
-  # Windows -- prebuilt vcpkg deps, OpenCV imgcodecs backend
-  #
-  # Dependencies are prebuilt by the build-deps.yml workflow and
-  # published as a GitHub Release asset.  This avoids rebuilding
-  # OpenCV from source on every CI run (saves ~20-30 min).
-  #
-  # To refresh the prebuilt archive after changing vcpkg.json, run
-  # the "Build Windows Dependencies" workflow manually.
-  # ----------------------------------------------------------------
   windows:
-    name: Windows (OpenCV imgcodecs)
+    name: Windows x64
+    needs: version
     runs-on: windows-latest
     env:
-      VCPKG_DEFAULT_TRIPLET: x64-windows
-      # Tag of the GitHub Release that holds the prebuilt deps archive.
-      # Bump this when you re-run build-deps.yml with a new tag.
-      DEPS_TAG: deps-windows-v2
+      VERSION: ${{ needs.version.outputs.number }}
     steps:
       - uses: actions/checkout@v4
 
-      - name: Bootstrap vcpkg (toolchain file only, no package install)
-        run: |
-          git clone --depth 1 https://github.com/microsoft/vcpkg.git C:\vcpkg
-          C:\vcpkg\bootstrap-vcpkg.bat -disableMetrics
+      - name: Install FFmpeg CLI for test fixtures
+        run: choco install ffmpeg --yes --no-progress
 
-      - name: Download prebuilt dependencies
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Verify and extract upstream vcpkg dependencies
         run: |
-          $tag = $env:DEPS_TAG
-          $asset = "vcpkg-deps-x64-windows.zip"
-          $url = "https://github.com/${{ github.repository }}/releases/download/${tag}/${asset}"
-          Write-Host "Downloading prebuilt deps from $url ..."
-          Invoke-WebRequest -Uri $url -OutFile $asset -Headers @{
-            Authorization = "Bearer $env:GH_TOKEN"
-            Accept = "application/octet-stream"
+          $url = 'https://github.com/quink-black/idiff/releases/download/deps-windows-v2/vcpkg-deps-x64-windows.zip'
+          curl.exe -fsSL --retry 3 $url -o deps.zip
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $hash = (Get-FileHash deps.zip -Algorithm SHA256).Hash
+          if ($hash -ne '66480326c2e7e0b77a2d7f23648f73bcf82ad9edcefa6a03d7ed01463b8f6e8d') {
+            throw 'Unexpected vcpkg archive checksum'
           }
-          Write-Host "Extracting to C:\vcpkg_installed ..."
-          Expand-Archive -Path $asset -DestinationPath C:\vcpkg_installed -Force
-          Remove-Item $asset
-          Write-Host "Done. Contents:"
-          Get-ChildItem C:\vcpkg_installed -Depth 1
+          7z x deps.zip -oC:\vcpkg_installed -y | Out-Null
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          'C:\vcpkg_installed\x64-windows\bin' >> $env:GITHUB_PATH
 
       - name: Configure
         run: |
-          cmake -B build `
-            -DCMAKE_BUILD_TYPE=Release `
-            -DCMAKE_TOOLCHAIN_FILE=C:\vcpkg\scripts\buildsystems\vcpkg.cmake `
+          cmake -B build -A x64 `
+            "-DIDIFF_VERSION=$env:VERSION" `
+            "-DCMAKE_TOOLCHAIN_FILE=$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake" `
             -DVCPKG_TARGET_TRIPLET=x64-windows `
             -DVCPKG_INSTALLED_DIR=C:\vcpkg_installed `
             -DVCPKG_MANIFEST_MODE=OFF `
-            -DIDIFF_USE_OPENCV_IMGCODECS=ON `
             -DIDIFF_WITH_FFMPEG=ON `
             -DIDIFF_BUILD_TESTS=ON
 
       - name: Build
-        run: cmake --build build --config Release
+        run: cmake --build build --config Release --parallel
 
       - name: Test
-        working-directory: build
-        run: ctest --output-on-failure -C Release
+        run: ctest --test-dir build -C Release --no-tests=error --output-on-failure
+
+      - name: Package runtime DLLs
+        run: cmake --build build --config Release --target idiff_package
+
+      - name: Create portable Windows archive
+        run: |
+          $stage = "dist\idiff-v$env:VERSION-windows"
+          New-Item -ItemType Directory -Force -Path $stage | Out-Null
+          Copy-Item build\src\app\Release\idiff.exe $stage
+          Copy-Item build\src\app\Release\*.dll $stage
+          Copy-Item tools\idiff-mcp $stage -Recurse -Exclude '.venv','__pycache__'
+          if ((Get-Item "$stage\idiff.exe").VersionInfo.ProductVersion -ne $env:VERSION) {
+            throw 'The packaged executable has the wrong version'
+          }
+          Compress-Archive -Path $stage -DestinationPath "$stage.zip"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: idiff-windows
+          path: dist/*.zip
+          if-no-files-found: error

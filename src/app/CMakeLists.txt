@@ -41,6 +41,8 @@ if(APPLE)
 elseif(WIN32)
     target_sources(idiff PRIVATE platform/platform_win32.cpp)
     target_sources(idiff PRIVATE platform/idiff.rc)
+    set_source_files_properties(platform/idiff.rc PROPERTIES COMPILE_DEFINITIONS
+        "IDIFF_VERSION_MAJOR=${PROJECT_VERSION_MAJOR};IDIFF_VERSION_MINOR=${PROJECT_VERSION_MINOR};IDIFF_VERSION_PATCH=${PROJECT_VERSION_PATCH}")
     # Listed as a source for IDE visibility only; the linker picks it
     # up via the /MANIFESTINPUT option set further down.
     target_sources(idiff PRIVATE platform/idiff.manifest)
