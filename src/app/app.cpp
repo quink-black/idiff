@@ -121,6 +121,7 @@ struct App::State {
     SDL_Renderer* renderer = nullptr;
     std::unique_ptr<Viewport> viewport;
     std::unique_ptr<MetricsPanel> metrics_panel;
+    std::vector<int> inspector_order;
     std::unique_ptr<PropertiesPanel> properties_panel;
     std::unique_ptr<PixelInspectorPanel> pixel_panel;
 
@@ -1926,6 +1927,7 @@ void App::render_right_sidebar() {
     in.properties_panel = state_->properties_panel.get();
     in.metrics_panel = state_->metrics_panel.get();
     in.pixel_panel = state_->pixel_panel.get();
+    in.stack_order = &state_->inspector_order;
     in.current_panel = &state_->settings.inspector_panel;
     in.on_panel_changed = [this]() { state_->settings.save(); };
     in.show_inspector = &state_->show_inspector;

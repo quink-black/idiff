@@ -43,6 +43,21 @@ and restores multi-selection. idiff remembers the setting between sessions.
 
 ![diff](resource/diff.png)
 
+### Inspector views
+
+Choose **Histograms** to see a 256-bin RGB chart for each selected still
+image. Charts use the original pixels and update automatically on reload.
+Video sources are excluded, including from the histogram option in Statistics.
+
+Choose **Stacked Images** to see the selected images and current video frames
+in a vertical list. Each preview fits its panel independently of viewport zoom.
+
+In both views, click a header to collapse or expand it, drag it onto another
+header to reorder the panels, or drag the bottom border to adjust the height.
+The order is shared by the two views and resets when the selection count
+changes. Replacing a Pairwise candidate keeps the layout. The selected view
+is saved between sessions.
+
 ### Quality Metrics
 
 - PSNR, SSIM, MSE per-pair and per-image

@@ -1784,3 +1784,40 @@ TEST_CASE("Pairwise preference round-trips through settings", "[settings][pairwi
     REQUIRE(idiff::AppSettings::load(path.string()).pairwise_mode);
     std::filesystem::remove(path);
 }
+
+TEST_CASE("Inspector histograms follow decoded still pixels and reloads",
+          "[controller][inspector]") {
+    CountingUploader uploader;
+    RecordingStatusReporter reporter;
+    idiff::AppController controller(uploader, reporter);
+    controller.set_loader_backend(idiff::LoaderBackend::OpenCV);
+    const auto path = write_tmp_png("inspector_hist", "test.png", 45);
+    controller.load_images({path});
+    auto& entry = controller.library().all().at(0);
+    REQUIRE(entry.is_still_image());
+    REQUIRE_FALSE(entry.still_histogram());
+    REQUIRE(entry.ensure_decoded());
+    const auto* hist = entry.still_histogram();
+    REQUIRE(hist);
+    REQUIRE(hist->r[45] == 16);
+    REQUIRE(entry.still_histogram() == hist);
+
+    write_tmp_png("inspector_hist", "test.png", 200);
+    controller.reload_entry(0);
+    REQUIRE_FALSE(entry.histogram);
+    REQUIRE(entry.ensure_decoded());
+    REQUIRE(entry.still_histogram());
+    REQUIRE(entry.still_histogram()->r[45] == 0);
+    REQUIRE(entry.still_histogram()->r[200] == 16);
+}
+
+TEST_CASE("Inspector remembers both stacked views", "[settings][inspector]") {
+    const auto path = std::filesystem::temp_directory_path() / "idiff_inspector_test.txt";
+    idiff::AppSettings settings;
+    for (int panel : {5, 6}) {
+        settings.inspector_panel = panel;
+        REQUIRE(settings.save(path.string()));
+        REQUIRE(idiff::AppSettings::load(path.string()).inspector_panel == panel);
+    }
+    std::filesystem::remove(path);
+}

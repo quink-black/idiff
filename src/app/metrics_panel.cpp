@@ -143,8 +143,7 @@ void MetricsPanel::render_pair_metrics(
     }
 }
 
-void MetricsPanel::render_statistics(
-        const std::vector<std::pair<std::string, const Image*>>& images) {
+void MetricsPanel::render_statistics(const std::vector<StatisticsEntry>& images) {
     if (images.empty()) {
         ImGui::TextDisabled("No media selected");
         return;
@@ -156,8 +155,8 @@ void MetricsPanel::render_statistics(
     {
         std::unordered_set<const Image*> live;
         live.reserve(images.size());
-        for (const auto& [_, img] : images) {
-            if (img) live.insert(img);
+        for (const auto& entry : images) {
+            if (entry.image) live.insert(entry.image);
         }
         for (auto it = stats_cache_.begin(); it != stats_cache_.end();) {
             if (live.find(it->first) == live.end()) {
@@ -172,24 +171,25 @@ void MetricsPanel::render_statistics(
         }
     }
 
-    ImGui::Checkbox("Show Histogram", &hist_show_);
+    if (std::any_of(images.begin(), images.end(),
+                    [](const auto& entry) { return entry.still; })) {
+        ImGui::Checkbox("Show Histogram", &hist_show_);
+    }
 
     ImGui::Separator();
 
     // Scrollable area for potentially many images
     ImGui::BeginChild("##stats_scroll", ImVec2(0, 0), false, ImGuiWindowFlags_None);
 
-    for (auto& [name, img] : images) {
-        auto& cache = stats_cache_[img];
-        render_image_stats(name, img, cache);
+    for (const auto& entry : images) {
+        render_image_stats(entry, stats_cache_[entry.image]);
     }
 
     ImGui::EndChild();
 }
 
-void MetricsPanel::render_image_stats(const std::string& name,
-                                       const Image* image,
-                                       PerImageStats& cache) {
+void MetricsPanel::render_image_stats(const StatisticsEntry& entry, PerImageStats& cache) {
+    const auto& [name, image, still] = entry;
     if (!image) {
         ImGui::TextDisabled("%s: (not loaded)", name.c_str());
         return;
@@ -210,7 +210,7 @@ void MetricsPanel::render_image_stats(const std::string& name,
             cache.metrics = *result;
             cache.computed = true;
         }
-        if (hist_show_) {
+        if (still && hist_show_) {
             auto hist = engine.compute_histogram(*image);
             if (hist) {
                 cache.histogram = std::move(*hist);
@@ -256,14 +256,14 @@ void MetricsPanel::render_image_stats(const std::string& name,
     }
 
     // Histogram
-    if (hist_show_ && cache.hist_valid) {
-        draw_histogram(cache.histogram, name.c_str());
+    if (still && hist_show_ && cache.hist_valid) {
+        draw_histogram(cache.histogram, 80.0f);
     }
 
     ImGui::Separator();
 }
 
-void MetricsPanel::draw_histogram(const Histogram& hist, const char* title) {
+void MetricsPanel::draw_histogram(const Histogram& hist, float canvas_h) {
     uint32_t max_val = 1;
     for (int i = 0; i < 256; i++) {
         max_val = std::max({max_val, hist.r[i], hist.g[i], hist.b[i]});
@@ -271,7 +271,6 @@ void MetricsPanel::draw_histogram(const Histogram& hist, const char* title) {
 
     ImVec2 canvas_pos = ImGui::GetCursorScreenPos();
     float canvas_w = ImGui::GetContentRegionAvail().x;
-    float canvas_h = 80.0f;
 
     ImDrawList* dl = ImGui::GetWindowDrawList();
 

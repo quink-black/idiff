@@ -53,8 +53,7 @@ struct AppSettings {
 
     // Inspector panel currently shown.
     // 0 = Properties (default), 1 = Pixel, 2 = Metrics,
-    // 3 = Statistics, 4 = Measurements.  Persisted so the user does
-    // not have to reselect their preferred inspector tab on every launch.
+    // 3 = Statistics, 4 = Measurements, 5 = Histograms, 6 = Stacked Images.
     int inspector_panel = 0;
 
     // Panel visibility.  Persisted so the workspace layout survives

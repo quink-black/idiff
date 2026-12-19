@@ -32,6 +32,9 @@ struct InspectorInputs {
     // Measurements tab to label slot rows.
     const std::vector<int>* viewport_slot_to_entry;
 
+    // Display order of viewport slots, local to the two stacked views.
+    std::vector<int>* stack_order = nullptr;
+
     // Optional inspector sub-panels.  nullptr-safe; missing panels skip
     // the corresponding tabs.
     PropertiesPanel* properties_panel;
@@ -44,8 +47,8 @@ struct InspectorInputs {
     // Index of the currently-selected sub-panel.  Persisted into
     // AppSettings so the user does not have to reselect on every
     // launch.  Values map to: 0=Properties, 1=Pixel, 2=Metrics,
-    // 3=Statistics, 4=Measurements.  Out-of-range values are clamped
-    // back to 0 by the renderer.
+    // 3=Statistics, 4=Measurements, 5=Histograms, 6=Stacked Images.
+    // Out-of-range values are clamped back to 0 by the renderer.
     int* current_panel = nullptr;
     // Optional callback fired the moment the user picks a different
     // sub-panel via the Combo.  Used by the host to persist the new

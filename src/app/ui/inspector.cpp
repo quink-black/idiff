@@ -12,11 +12,102 @@
 
 #include <algorithm>
 #include <cfloat>
+#include <numeric>
 #include <string>
 #include <utility>
 #include <vector>
 
 namespace idiff {
+
+namespace {
+
+void render_preview(const ImageEntry& entry, ImVec2 space) {
+    if (!entry.texture || entry.texture_dirty || !entry.image) {
+        ImGui::TextDisabled("Preview unavailable");
+        return;
+    }
+    const auto& info = entry.image->info();
+    const float w = static_cast<float>(info.display_width());
+    const float h = static_cast<float>(info.display_height());
+    if (w <= 0 || h <= 0) return;
+    const float scale = std::min(space.x / w, space.y / h);
+    const ImVec2 size(w * scale, h * scale);
+    const auto pos = ImGui::GetCursorPos();
+    ImGui::SetCursorPos(ImVec2(pos.x + (space.x - size.x) * 0.5f,
+                               pos.y + (space.y - size.y) * 0.5f));
+    ImGui::Image((ImTextureID)(uintptr_t)entry.texture, size);
+}
+
+void render_histogram(ImageEntry& entry, float height) {
+    if (const auto* hist = entry.still_histogram()) {
+        MetricsPanel::draw_histogram(*hist, height);
+    } else {
+        ImGui::TextDisabled("Histogram unavailable");
+    }
+}
+
+void render_stack(const InspectorInputs& in, bool histograms) {
+    if (!in.viewport_slot_to_entry || !in.stack_order) return;
+    const auto& slots = *in.viewport_slot_to_entry;
+    auto& order = *in.stack_order;
+    // Slot 0 is always the reference. Replacing a Pairwise candidate
+    // preserves its slot and therefore its position, size and open state.
+    if (order.size() != slots.size()) {
+        order.resize(slots.size());
+        std::iota(order.begin(), order.end(), 0);
+    }
+    if (slots.empty()) {
+        ImGui::TextDisabled("Select media to compare.");
+        return;
+    }
+
+    int from = -1, to = -1;
+    bool any_visible = false;
+    ImGui::BeginChild(histograms ? "##histograms" : "##previews");
+    for (int row = 0; row < static_cast<int>(order.size()); ++row) {
+        const int slot = order[row];
+        auto& entry = (*in.entries)[slots[slot]];
+        if (histograms && !entry.is_still_image()) continue;
+        any_visible = true;
+        ImGui::PushID(slot);
+        std::string label = (slot == 0 ? "[Ref] " : "") + entry.display_label + "###media";
+        const bool open = ImGui::CollapsingHeader(label.c_str(), ImGuiTreeNodeFlags_DefaultOpen);
+        ImGui::SetItemTooltip("%s\nDrag to reorder", entry.path.c_str());
+        if (ImGui::BeginDragDropSource()) {
+            ImGui::SetDragDropPayload("INSPECTOR_ROW", &row, sizeof(row));
+            ImGui::TextUnformatted(entry.display_label.c_str());
+            ImGui::EndDragDropSource();
+        }
+        if (ImGui::BeginDragDropTarget()) {
+            if (const auto* payload = ImGui::AcceptDragDropPayload("INSPECTOR_ROW")) {
+                from = *static_cast<const int*>(payload->Data);
+                to = row;
+            }
+            ImGui::EndDragDropTarget();
+        }
+        if (open) {
+            ImGui::SetNextWindowSizeConstraints(ImVec2(0, 60), ImVec2(FLT_MAX, FLT_MAX));
+            if (ImGui::BeginChild("##content", ImVec2(0, histograms ? 120 : 200),
+                                  ImGuiChildFlags_Borders | ImGuiChildFlags_ResizeY,
+                                  ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoSavedSettings)) {
+                const auto space = ImGui::GetContentRegionAvail();
+                if (histograms) render_histogram(entry, space.y);
+                else render_preview(entry, space);
+            }
+            ImGui::EndChild();
+        }
+        ImGui::PopID();
+    }
+    if (!any_visible) ImGui::TextWrapped("Select a still image to view its histogram.");
+    ImGui::EndChild();
+    if (from >= 0 && from < static_cast<int>(order.size()) && from != to) {
+        const int slot = order[from];
+        order.erase(order.begin() + from);
+        order.insert(order.begin() + to, slot);
+    }
+}
+
+} // namespace
 
 void render_right_sidebar(const InspectorInputs& in) {
     auto& entries = *in.entries;
@@ -57,7 +148,7 @@ void render_right_sidebar(const InspectorInputs& in) {
     // Out-of-range values (e.g. an old settings file written before a
     // panel was added or removed) clamp back to Properties so the
     // dropdown is not blank.
-    if (*current_panel < 0 || *current_panel > 4) *current_panel = 0;
+    if (*current_panel < 0 || *current_panel > 6) *current_panel = 0;
 
     // Single dropdown replaces the previous BeginTabBar so each
     // sub-panel gets the full vertical extent of the inspector
@@ -65,7 +156,7 @@ void render_right_sidebar(const InspectorInputs& in) {
     int prev_panel = *current_panel;
     ImGui::SetNextItemWidth(-FLT_MIN);
     ImGui::Combo("##inspector_panel", current_panel,
-                 "Properties\0Pixel\0Metrics\0Statistics\0Measurements\0\0");
+                 "Properties\0Pixel\0Metrics\0Statistics\0Measurements\0Histograms\0Stacked Images\0\0");
     if (*current_panel != prev_panel && in.on_panel_changed) {
         in.on_panel_changed();
     }
@@ -168,7 +259,7 @@ void render_right_sidebar(const InspectorInputs& in) {
         case 3: { // Statistics
             if (in.metrics_panel) {
                 // Gather all selected images with their names for per-image stats
-                std::vector<std::pair<std::string, const Image*>> stat_images;
+                std::vector<StatisticsEntry> stat_images;
 
                 // Reference first, then remaining selected (same order
                 // as viewport).
@@ -181,7 +272,7 @@ void render_right_sidebar(const InspectorInputs& in) {
                     std::string label = prefix
                         ? (std::string("[") + prefix + "] " + e.display_label)
                         : e.display_label;
-                    stat_images.emplace_back(std::move(label), disp);
+                    stat_images.push_back({std::move(label), disp, e.is_still_image()});
                 };
 
                 add_entry(ref_idx, "Ref");
@@ -245,6 +336,10 @@ void render_right_sidebar(const InspectorInputs& in) {
             }
             break;
         }
+        case 5: // Histograms
+        case 6: // Stacked Images
+            render_stack(in, *current_panel == 5);
+            break;
         default:
             break;
     }

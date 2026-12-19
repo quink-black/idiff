@@ -12,6 +12,12 @@ namespace idiff {
 
 class Image;
 
+struct StatisticsEntry {
+    std::string name;
+    const Image* image;
+    bool still;
+};
+
 struct PerImageStats {
     bool computed = false;
     SingleImageMetrics metrics{};
@@ -36,22 +42,22 @@ public:
                              const std::vector<std::pair<std::string,
                                                           const Image*>>& partners);
 
-    // Multi-image statistics: each entry is (name, Image*).
+    // Multi-image statistics. Only still images offer histograms.
     // Shows per-image stats with labels, lazy computation, and caching.
     // The cache is keyed by Image pointer, so it naturally invalidates when
     // an underlying image is replaced (e.g. upscale re-run, YUV frame step,
     // decoder-param change), and A/B slot swaps do not corrupt it.
-    void render_statistics(const std::vector<std::pair<std::string, const Image*>>& images);
+    void render_statistics(const std::vector<StatisticsEntry>& images);
 
     // Drop all cached statistics.  Normally not needed because the cache is
     // keyed by Image* and is pruned every frame to only the images currently
     // shown; kept for callers that want to force-flush on project reload.
     void invalidate_cache();
 
+    static void draw_histogram(const Histogram& hist, float height);
+
 private:
-    void draw_histogram(const Histogram& hist, const char* title);
-    void render_image_stats(const std::string& name, const Image* image,
-                            PerImageStats& cache);
+    void render_image_stats(const StatisticsEntry& entry, PerImageStats& cache);
 
     bool compute_metrics_ = false;
     bool metrics_computed_ = false;

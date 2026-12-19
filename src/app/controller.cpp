@@ -28,6 +28,19 @@
 
 namespace idiff {
 
+bool ImageEntry::is_still_image() const noexcept {
+    return dynamic_cast<const ImageFileSource*>(source.get()) != nullptr;
+}
+
+const Histogram* ImageEntry::still_histogram() {
+    if (!is_still_image() || !image) return nullptr;
+    if (!histogram) {
+        auto result = MetricsEngine().compute_histogram(*image);
+        if (result) histogram = std::make_unique<Histogram>(std::move(*result));
+    }
+    return histogram.get();
+}
+
 bool ImageEntry::ensure_decoded() const {
     if (image_decoded && image) return true;
     if (!source) return false;
