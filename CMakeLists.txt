@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-set(IDIFF_VERSION "0.5.0" CACHE STRING "idiff build version")
+set(IDIFF_VERSION "0.6.0" CACHE STRING "idiff build version")
 project(idiff VERSION ${IDIFF_VERSION} LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)

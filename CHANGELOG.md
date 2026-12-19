@@ -2,12 +2,27 @@
 
 All notable changes to this project will be documented in this file.
 
-## [Unreleased]
+## [0.6.0] - 2026-12-19
 
 ### Added
 
-- **Pairwise mode** keeps a fixed reference while each click in the
-  media list replaces the candidate. The preference persists across sessions.
+- **Pairwise mode** keeps the reference fixed while you compare images
+  one at a time. Click a label or checkbox to replace the candidate.
+  Click the reference to clear the candidate, or choose **Mark as Reference**
+  on the candidate to swap their roles. The setting persists across sessions.
+- **Versioned Windows builds** embed the requested version in `idiff.exe`
+  and include the runtime DLLs and MCP tools in the ZIP archive.
+
+### Changed
+
+- The release workflow reuses the Linux, macOS and Windows test jobs
+  before publishing Windows and macOS packages. Manual runs can build
+  and test the archives without publishing a release.
+
+### Fixed
+
+- The **Mark as Reference** action now works on an automatically selected
+  reference, even when the row already shows the `[Ref]` indicator.
 
 ## [0.5.0] - 2026-12-05
 
