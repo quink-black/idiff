@@ -20,7 +20,6 @@ on:
         value: ${{ jobs.version.outputs.number }}
   push:
     branches: [master, dev]
-    paths-ignore: ['.github/workflows/release.yml']
   pull_request:
     branches: [master, dev]
 
@@ -186,6 +185,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y \
+            ffmpeg \
             libopencv-dev \
             libmagick++-dev \
             libraw-dev \

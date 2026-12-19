@@ -13,9 +13,6 @@ on:
         default: false
   push:
     tags: ['v[0-9]+.[0-9]+.[0-9]+']
-    # Exercise changes to this workflow without creating tags or releases.
-    branches: [master]
-    paths: ['.github/workflows/release.yml']
 
 permissions:
   contents: read
@@ -24,7 +21,7 @@ jobs:
   build:
     uses: ./.github/workflows/ci.yml
     with:
-      version: ${{ inputs.version || (github.ref_type == 'tag' && github.ref_name) || '0.6.0' }}
+      version: ${{ inputs.version || github.ref_name }}
       package_macos: true
 
   publish:
