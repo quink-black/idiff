@@ -1,6 +1,8 @@
 #ifndef IDIFF_COMPARISON_CONFIG_H
 #define IDIFF_COMPARISON_CONFIG_H
 
+#include "domain/image_tags.h"
+
 #include <string>
 #include <vector>
 
@@ -13,6 +15,9 @@ struct ComparisonItem {
     std::string url;
     std::string title;
     std::string description;
+    ImageTags tags;
+    // Index in the original array, including any skipped invalid items.
+    std::size_t source_index = 0;
 };
 
 // A named collection of items that are meant to be compared together.
@@ -24,6 +29,8 @@ struct ComparisonGroup {
     std::string name;
     std::string description;
     std::vector<ComparisonItem> items;
+    // Empty for a flat document. Otherwise points to the original group.
+    std::string json_pointer;
 };
 
 // Result of parsing a comparison-config JSON file.  On success,
@@ -32,7 +39,8 @@ struct ComparisonGroup {
 struct ComparisonConfig {
     std::vector<ComparisonGroup> groups;
     std::string error;          // empty on success
-    std::string source_path;    // path of the file we parsed (informational)
+    std::string source_path;
+    std::string original_json; // Preserve aliases and unrecognized fields on save.
 };
 
 // Read and parse a comparison-config JSON file from disk.  The parser
@@ -54,6 +62,10 @@ struct ComparisonConfig {
 // If the document cannot be parsed as JSON at all, or no URLs can be
 // extracted, an error is returned with an empty group list.
 ComparisonConfig load_comparison_config(const std::string& path);
+
+// Returns an empty string on success. Save As changes the active destination
+// only after the new document has been written successfully.
+std::string save_comparison_config(ComparisonConfig& config, const std::string& path);
 
 } // namespace idiff
 

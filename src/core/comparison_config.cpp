@@ -3,7 +3,9 @@
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
+#include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <initializer_list>
 #include <sstream>
 #include <string>
@@ -18,8 +20,10 @@ using nlohmann::json;
 // on `obj`.  Returns nullptr if none match.  Case-insensitive so we
 // tolerate snake_case vs. camelCase vs. PascalCase without a separate
 // entry per spelling.
-const json* find_first_key(const json& obj,
-                            std::initializer_list<std::string_view> candidates) {
+template<class Json>
+Json* find_first_key(Json& obj,
+                     std::initializer_list<std::string_view> candidates,
+                     std::string* key = nullptr) {
     if (!obj.is_object()) return nullptr;
     auto lower = [](std::string s) {
         for (auto& c : s) {
@@ -32,6 +36,7 @@ const json* find_first_key(const json& obj,
         std::string needle = lower(std::string(cand));
         for (auto it = obj.begin(); it != obj.end(); ++it) {
             if (lower(it.key()) == needle) {
+                if (key) *key = it.key();
                 return &it.value();
             }
         }
@@ -56,6 +61,65 @@ std::string to_string_flex(const json& v) {
     return {};
 }
 
+constexpr const char* colors[] = {"rose", "ochre", "teal", "blue", "violet"};
+
+ImageTags read_tags(const json& node) {
+    ImageTags tags;
+    if (auto* values = find_first_key(node, {"colors"}); values && values->is_array()) {
+        for (const auto& value : *values)
+            for (std::size_t i = 0; i < tags.colors.size(); ++i)
+                if (value == colors[i]) tags.colors.set(i);
+    }
+    if (auto* values = find_first_key(node, {"numbers"}); values && values->is_array()) {
+        for (const auto& value : *values)
+            if (value.is_number_integer() && value >= 1 && value <= 9)
+                tags.numbers.set(value.get<int>() - 1);
+    }
+    if (auto* values = find_first_key(node, {"labels"}); values && values->is_array()) {
+        for (const auto& value : *values)
+            if (value.is_string()) tags.add_label(value.get<std::string>());
+    }
+    return tags;
+}
+
+// A legacy file can already use "tags" for unrelated scalar or array data.
+std::string tag_key(const json& item) {
+    std::string key = "tags";
+    const auto* tags = find_first_key(item, {"tags"}, &key);
+    return tags && !tags->is_object() ? "idiffTags" : key;
+}
+
+void write_tags(json& item, const ImageTags& tags, const std::string& key) {
+    const auto old = item.contains(key) ? read_tags(item.at(key)) : ImageTags{};
+    auto update = [&](const char* name, const json& values) {
+        auto& object = item[key];
+        std::string field = name;
+        find_first_key(object, {name}, &field);
+        if (values.empty()) object.erase(field);
+        else object[field] = values;
+        if (object.empty()) item.erase(key);
+    };
+    if (old.colors != tags.colors) {
+        std::vector<std::string> names;
+        for (std::size_t i = 0; i < tags.colors.size(); ++i)
+            if (tags.colors[i]) names.push_back(colors[i]);
+        update("colors", names);
+    }
+    if (old.numbers != tags.numbers) {
+        std::vector<int> numbers;
+        for (std::size_t i = 0; i < tags.numbers.size(); ++i)
+            if (tags.numbers[i]) numbers.push_back(static_cast<int>(i + 1));
+        update("numbers", numbers);
+    }
+    if (old.labels != tags.labels) update("labels", tags.labels);
+}
+
+template<class Json>
+Json* item_list(Json& node) {
+    if (node.is_array()) return &node;
+    return find_first_key(node, {"images", "items", "pictures", "files", "urls", "assets", "photos"});
+}
+
 // Extract a (url, title, description) triple from a JSON node that is
 // expected to describe one image.  Returns false when no URL could be
 // found -- callers use that to silently skip malformed entries rather
@@ -73,6 +137,8 @@ bool read_item(const json& node, ComparisonItem& out) {
     out.url = to_string_flex(*url_node);
     if (out.url.empty()) return false;
 
+    const auto key = tag_key(node);
+    if (node.contains(key)) out.tags = read_tags(node.at(key));
     if (const json* t = find_first_key(node,
             {"title", "name", "label", "caption", "tag"})) {
         out.title = to_string_flex(*t);
@@ -89,15 +155,6 @@ bool read_item(const json& node, ComparisonItem& out) {
 // that end up with zero items are dropped by the caller so the UI does
 // not display empty rows.
 bool read_group(const json& node, ComparisonGroup& out) {
-    if (node.is_array()) {
-        for (const auto& item : node) {
-            ComparisonItem ci;
-            if (read_item(item, ci)) out.items.push_back(std::move(ci));
-        }
-        return !out.items.empty();
-    }
-    if (!node.is_object()) return false;
-
     if (const json* n = find_first_key(node, {"name", "title", "label", "id"})) {
         out.name = to_string_flex(*n);
     }
@@ -106,15 +163,14 @@ bool read_group(const json& node, ComparisonGroup& out) {
         out.description = to_string_flex(*d);
     }
 
-    const json* items = find_first_key(node,
-        {"images", "items", "pictures", "files", "urls", "assets", "photos"});
-
+    const json* items = item_list(node);
     if (items && items->is_array()) {
-        for (const auto& item : *items) {
+        for (std::size_t i = 0; i < items->size(); ++i) {
             ComparisonItem ci;
-            if (read_item(item, ci)) out.items.push_back(std::move(ci));
+            ci.source_index = i;
+            if (read_item(items->at(i), ci)) out.items.push_back(std::move(ci));
         }
-    } else {
+    } else if (node.is_object()) {
         // No dedicated items field.  As a last resort, scan the object
         // for any string value that looks like a URL -- this rescues
         // hand-written configs like { "orig": "http://...", "srA": "..." }.
@@ -127,6 +183,8 @@ bool read_group(const json& node, ComparisonGroup& out) {
                 ComparisonItem ci;
                 ci.url = v;
                 ci.title = it.key();
+                if (node.contains("idiffTagsByKey") && node.at("idiffTagsByKey").contains(ci.title))
+                    ci.tags = read_tags(node.at("idiffTagsByKey").at(ci.title));
                 out.items.push_back(std::move(ci));
             }
         }
@@ -134,34 +192,11 @@ bool read_group(const json& node, ComparisonGroup& out) {
     return !out.items.empty();
 }
 
-// Decide how to interpret a top-level array: is it a list of groups,
-// or a list of items?  If any element looks like a group (object with
-// an items-ish key or an array), we treat the whole thing as groups.
-// Otherwise we roll every element into one synthetic group.
-void read_top_level_array(const json& arr, std::vector<ComparisonGroup>& out) {
-    bool looks_like_groups = false;
-    for (const auto& e : arr) {
-        if (e.is_array()) { looks_like_groups = true; break; }
-        if (e.is_object() && find_first_key(e, {
-                "images", "items", "pictures", "files", "urls", "assets",
-                "photos"})) {
-            looks_like_groups = true;
-            break;
-        }
-    }
-
-    if (looks_like_groups) {
-        for (const auto& e : arr) {
-            ComparisonGroup g;
-            if (read_group(e, g)) out.push_back(std::move(g));
-        }
-    } else {
-        ComparisonGroup g;
-        for (const auto& e : arr) {
-            ComparisonItem ci;
-            if (read_item(e, ci)) g.items.push_back(std::move(ci));
-        }
-        if (!g.items.empty()) out.push_back(std::move(g));
+void read_groups(const json& groups, const std::string& prefix, ComparisonConfig& cfg) {
+    for (std::size_t i = 0; i < groups.size(); ++i) {
+        ComparisonGroup group;
+        group.json_pointer = prefix + "/" + std::to_string(i);
+        if (read_group(groups.at(i), group)) cfg.groups.push_back(std::move(group));
     }
 }
 
@@ -179,7 +214,9 @@ ComparisonConfig load_comparison_config(const std::string& path) {
 
     json doc;
     try {
-        in >> doc;
+        cfg.original_json.assign(std::istreambuf_iterator<char>(in),
+                                 std::istreambuf_iterator<char>());
+        doc = json::parse(cfg.original_json);
     } catch (const json::parse_error& ex) {
         cfg.error = std::string("JSON parse error: ") + ex.what();
         return cfg;
@@ -189,17 +226,20 @@ ComparisonConfig load_comparison_config(const std::string& path) {
     }
 
     if (doc.is_array()) {
-        read_top_level_array(doc, cfg.groups);
+        if (std::any_of(doc.begin(), doc.end(), [](const json& e) { return item_list(e) != nullptr; })) {
+            read_groups(doc, "", cfg);
+        } else {
+            ComparisonGroup group;
+            if (read_group(doc, group)) cfg.groups.push_back(std::move(group));
+        }
     } else if (doc.is_object()) {
         // Look for a groups-like field first.
+        std::string key;
         const json* groups = find_first_key(doc, {
             "comparisonGroups", "comparison_groups", "groups", "cases",
-            "sets", "collections"});
+            "sets", "collections"}, &key);
         if (groups && groups->is_array()) {
-            for (const auto& g : *groups) {
-                ComparisonGroup cg;
-                if (read_group(g, cg)) cfg.groups.push_back(std::move(cg));
-            }
+            read_groups(*groups, "/" + key, cfg);
         } else {
             // No explicit groups -- treat the top-level object as one
             // flat group (common case for ad-hoc configs).
@@ -224,6 +264,56 @@ ComparisonConfig load_comparison_config(const std::string& path) {
         cfg.error = "no image groups found in " + path;
     }
     return cfg;
+}
+
+std::string save_comparison_config(ComparisonConfig& config, const std::string& path) {
+    namespace fs = std::filesystem;
+    if (config.groups.empty() || path.empty()) return "No comparison configuration or destination";
+    try {
+        auto doc = json::parse(config.original_json);
+        for (const auto& group : config.groups) {
+            auto& node = doc.at(json::json_pointer(group.json_pointer));
+            auto* items = item_list(node);
+            for (const auto& item : group.items) {
+                if (items && items->is_array()) {
+                    auto& image = items->at(item.source_index);
+                    if (image.is_string()) {
+                        if (item.tags.empty()) continue;
+                        image = json{{"url", item.url}};
+                    }
+                    write_tags(image, item.tags, tag_key(image));
+                } else {
+                    // Legacy URL maps have no per-image object to extend.
+                    const char* key = "idiffTagsByKey";
+                    if (!node.contains(key) && item.tags.empty()) continue;
+                    auto& map = node[key];
+                    write_tags(map, item.tags, item.title);
+                    if (map.empty()) node.erase(key);
+                }
+            }
+        }
+
+        // Stage beside the destination so rename never crosses filesystems.
+        const auto text = doc.dump(2) + "\n";
+        const fs::path target(path);
+        const fs::path staging(path + ".idiff-tmp");
+        if (!fs::create_directory(staging)) return "Temporary save directory already exists";
+        const auto temp = staging / "config.json";
+        std::error_code ec;
+        std::ofstream out(temp, std::ios::binary);
+        out << text;
+        out.close();
+        if (out) fs::rename(temp, target, ec);
+        std::error_code ignored;
+        fs::remove(temp, ignored);
+        fs::remove(staging, ignored);
+        if (!out) return "Cannot write " + path;
+        if (ec) return "Cannot replace " + path + ": " + ec.message();
+        config.source_path = path;
+        return {};
+    } catch (const std::exception& ex) {
+        return ex.what();
+    }
 }
 
 } // namespace idiff

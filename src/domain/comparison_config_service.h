@@ -51,6 +51,7 @@ struct LoadConfigResult {
 struct ComparisonGroupEntry {
     std::string local_path;
     std::string display_label;
+    int item_index = -1;
 };
 
 // Returned by switch_to().  `entries` is the flat list of fetched
@@ -92,6 +93,8 @@ public:
     // cache) is dropped on success only.  After a successful load the
     // caller normally calls switch_to(0) to bring in the first group.
     LoadConfigResult load(const std::string& path);
+    void set_tags(int item, const ImageTags& tags);
+    std::string save(const std::string& path);
 
     // Number of groups in the loaded config (0 when no config is
     // active).

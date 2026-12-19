@@ -3,7 +3,6 @@
 #include "util/logger.h"
 
 #include <filesystem>
-#include <unordered_map>
 #include <utility>
 
 namespace idiff {
@@ -159,39 +158,18 @@ SwitchGroupResult ComparisonConfigService::switch_to(int group_idx) {
     // Foreground fetch: blocks per URL (or joins an in-flight
     // background prefetch).  Failed URLs are dropped from the entry
     // list but counted in result.failures.
-    std::vector<std::string> fetched_paths;
-    fetched_paths.reserve(group.items.size());
-    for (const auto& item : group.items) {
-        auto p = url_cache_->fetch(item.url);
-        if (p.empty()) {
+    result.entries.reserve(group.items.size());
+    for (std::size_t i = 0; i < group.items.size(); ++i) {
+        const auto& item = group.items[i];
+        auto path = url_cache_->fetch(item.url);
+        if (path.empty()) {
             ++result.failures;
             result.last_error = url_cache_->last_error();
             continue;
         }
-        fetched_paths.push_back(p.string());
-    }
-
-    // Build the (local-path -> ComparisonItem*) map then translate
-    // into ComparisonGroupEntry records.  We use path_for() (not the
-    // path returned by fetch()) so the lookup keys stay deterministic
-    // even when fetch() falls back to a different path on retries.
-    std::unordered_map<std::string, const ComparisonItem*> by_path;
-    for (const auto& item : group.items) {
-        auto p = url_cache_->path_for(item.url);
-        by_path[p.string()] = &item;
-    }
-
-    result.entries.reserve(fetched_paths.size());
-    for (const auto& local_path : fetched_paths) {
-        ComparisonGroupEntry entry;
-        entry.local_path = local_path;
-        auto it = by_path.find(local_path);
-        if (it != by_path.end() && it->second) {
-            const auto& item = *it->second;
-            entry.display_label = !item.title.empty()
-                                  ? item.title : url_basename(item.url);
-        }
-        result.entries.push_back(std::move(entry));
+        result.entries.push_back({path.string(),
+            item.title.empty() ? url_basename(item.url) : item.title,
+            static_cast<int>(i)});
     }
 
     current_index_ = group_idx;
@@ -210,6 +188,15 @@ SwitchGroupResult ComparisonConfigService::switch_to(int group_idx) {
     LOG_INFO("ComparisonConfigService::switch_to: group %d ok %zu/%zu",
              group_idx, result.entries.size(), result.requested);
     return result;
+}
+
+void ComparisonConfigService::set_tags(int item, const ImageTags& tags) {
+    if (current_index_ < 0 || item < 0) return;
+    config_.groups.at(current_index_).items.at(item).tags = tags;
+}
+
+std::string ComparisonConfigService::save(const std::string& path) {
+    return save_comparison_config(config_, path.empty() ? config_.source_path : path);
 }
 
 void ComparisonConfigService::clear() {

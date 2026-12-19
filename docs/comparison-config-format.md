@@ -35,7 +35,8 @@ URL 落到本地文件——尤其是"同一份 JSON 在有网机器和离线机
         { "url": "https://cos.example.com/sr/case-0001/gt.png",  "title": "原图" },
         { "url": "https://cos.example.com/sr/case-0001/a.png",   "title": "model-a" },
         { "url": "https://cos.example.com/sr/case-0001/b.png",   "title": "model-b",
-          "description": "step 300k" }
+          "description": "step 300k",
+          "tags": { "colors": ["rose", "blue"], "numbers": [1, 3], "labels": ["approved"] } }
       ]
     },
     {
@@ -59,6 +60,11 @@ URL 落到本地文件——尤其是"同一份 JSON 在有网机器和离线机
 | 项 | `url` | 唯一必需字段。推荐写 http(s) 绝对 URL，见第 4 节；图片与 JSON 一起分发时也可以写相对于 JSON 所在目录的相对路径，见 4.4 |
 | 项 | `title` | 图片显示名，覆盖默认的文件名标签。名为 `原图` 的项会被当作该组的基准图 |
 | 项 | `description` | 可选 |
+| 项 | `tags` | 可选。颜色 `colors`（rose、ochre、teal、blue、violet）、编号 `numbers`（1 至 9）和文字标签 `labels` 都是数组，可分别省略 |
+
+切换组时保留每项的标签。用 `File > Save Comparison Config` 保存所有组，
+或用 `Save Comparison Config As...` 另存为新的 JSON。另存时原有相对路径
+保持不变。
 
 键名不区分大小写，`items` 也可以写成 `images`，`title` 也可以写成
 `name` 等，见第 3 节。写了 `title` 的项按原样显示，idiff 不会给它加

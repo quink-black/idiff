@@ -710,6 +710,8 @@ void AppController::remove_entry(int index) {
 
     // The library destroys the entry's texture via ITextureUploader
     // and returns a remap so we can fix up selection indices.
+    const auto& removed = library_->at(index);
+    comparison_config_->set_tags(removed.config_item, removed.tags);
     auto remap = library_->remove(static_cast<std::size_t>(index));
     selection_->apply_remap(remap);
     lazy_cache_.apply_remap(remap);
@@ -961,7 +963,8 @@ int AppController::reload_entries_by_path(
 
 AppController::LoadImagesResult
 AppController::load_images(const std::vector<std::string>& paths,
-                           bool first_load_auto_select) {
+                           bool first_load_auto_select,
+                           const std::vector<ComparisonGroupEntry>* config_entries) {
     LoadImagesResult result;
 
     // Detect "first load" before any append so a later auto-select
@@ -981,10 +984,11 @@ AppController::load_images(const std::vector<std::string>& paths,
 
     for (std::size_t path_idx = 0; path_idx < paths.size(); ++path_idx) {
         const auto& path = paths[path_idx];
-        // Deduplicate: if this path is already loaded, refresh the
+        // Configs can reference the same path with distinct labels and tags.
+        // For ordinary media, if this path is already loaded, refresh the
         // existing entry instead of appending a duplicate.
         bool found_existing = false;
-        for (std::size_t i = 0; i < library_->all().size(); ++i) {
+        for (std::size_t i = 0; !config_entries && i < library_->all().size(); ++i) {
             auto& existing = library_->all()[i];
             if (existing.path != path) continue;
             if (auto* ifs = dynamic_cast<ImageFileSource*>(
@@ -1032,6 +1036,14 @@ AppController::load_images(const std::vector<std::string>& paths,
             entry.filename = (sep != std::string::npos) ? path.substr(sep + 1)
                                                         : path;
             entry.display_label = entry.filename;
+            if (config_entries) {
+                const auto& source = config_entries->at(path_idx);
+                entry.config_item = source.item_index;
+                if (!source.display_label.empty()) {
+                    entry.display_label = source.display_label;
+                    entry.label_custom = true;
+                }
+            }
             // Show frame count for multi-frame sources (video files).
             // Stored in label_suffix so compute_display_labels() can
             // rebuild the path-derived label without losing it.
@@ -1164,6 +1176,22 @@ int AppController::duplicate_entry(int index, int frame_offset,
     return static_cast<int>(library_->all().size()) - 1;
 }
 
+void AppController::remember_config_tags() {
+    for (const auto& entry : library_->all())
+        comparison_config_->set_tags(entry.config_item, entry.tags);
+}
+
+bool AppController::save_comparison_config(const std::string& path) {
+    remember_config_tags();
+    const auto error = comparison_config_->save(path);
+    if (!error.empty()) {
+        status_reporter_->set_status("Config save failed: " + error);
+        return false;
+    }
+    status_reporter_->set_status("Saved config: " + comparison_config_->config().source_path);
+    return true;
+}
+
 AppController::SwitchGroupResult
 AppController::load_comparison_config(const std::string& path) {
     SwitchGroupResult result;
@@ -1214,6 +1242,7 @@ AppController::switch_to_comparison_group(int group_idx) {
     // instead of every group snapping back to the first-load default.
     const std::size_t prev_sel_count = selection_->indices().size();
 
+    remember_config_tags();
     // Release the previous group's images first so we never hold two
     // groups' pixels in memory simultaneously.  This is the main
     // memory lever for configs with many large groups.
@@ -1240,32 +1269,18 @@ AppController::switch_to_comparison_group(int group_idx) {
         // load_images()'s first-load convenience: this call always
         // sees an empty library because of the clear() above, so the
         // convenience branch would fire on every group switch.
-        load_images(local_paths, /*first_load_auto_select=*/false);
+        load_images(local_paths, false, &switch_result.entries);
     }
 
-    // Apply the human-friendly labels supplied by the service so the
-    // image list shows config titles instead of opaque cache
-    // filenames.  Match by path because load_images() may have
-    // re-ordered through sort_entries_by_name().
     auto& entries = library_->all();
-    if (!entries.empty()) {
-        std::unordered_map<std::string, std::string> label_by_path;
-        for (const auto& e : switch_result.entries) {
-            if (!e.display_label.empty()) {
-                label_by_path[e.local_path] = e.display_label;
-            }
-        }
-        if (!label_by_path.empty()) {
-            for (auto& e : entries) {
-                auto it = label_by_path.find(e.path);
-                if (it == label_by_path.end()) continue;
-                e.filename = it->second;
-                e.display_label = it->second;
-                e.label_custom = true;
-                e.label_suffix.clear();
-            }
-            // compute_display_labels() will uniquify duplicates.
-            compute_display_labels();
+    for (auto& entry : entries) {
+        if (entry.config_item < 0) continue;
+        const auto& item = comparison_config_->config().groups[group_idx].items[entry.config_item];
+        entry.tags = item.tags;
+        // Keep the original file order until sorting is complete.
+        if (entry.label_custom) {
+            entry.filename = entry.display_label;
+            entry.label_suffix.clear();
         }
     }
 

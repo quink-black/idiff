@@ -1842,3 +1842,46 @@ TEST_CASE("Inspector remembers both stacked views", "[settings][inspector]") {
     }
     std::filesystem::remove(path);
 }
+
+TEST_CASE("Comparison tags follow item identity across groups, sorting and saves",
+          "[controller][config][tags]") {
+    CountingUploader uploader;
+    RecordingStatusReporter reporter;
+    idiff::AppController controller(uploader, reporter);
+    auto sc = stage_comparison_config("config_tags",
+        {{{"repeat.png","A"},{"repeat.png","B"},{"a.png","Z"}},
+         {{"repeat.png","C"}}});
+    auto& svc = controller.comparison_config();
+    svc.set_cache_root_override(sc.dir);
+    REQUIRE(svc.load(sc.json.string()).ok);
+    stage_cache_files(svc, sc);
+    controller.switch_to_comparison_group(0);
+    auto& entries = controller.library().all();
+    REQUIRE(entries.size() == 3);
+    REQUIRE(entries[0].display_label == "Z");
+    for (auto& entry : entries) entry.tags.add_label(entry.display_label);
+    controller.move_entry(0, 2);
+    controller.switch_to_comparison_group(1);
+    REQUIRE(entries.size() == 1);
+    CHECK(entries[0].tags.empty());
+    entries[0].tags.numbers.set(8);
+    controller.switch_to_comparison_group(0);
+    REQUIRE(entries.size() == 3);
+    for (const auto& entry : entries)
+        CHECK(entry.tags.labels.count(entry.display_label) == 1);
+    entries[0].tags.colors.set(3);
+    const auto copy = (sc.dir / "saved.json").string();
+    REQUIRE(controller.save_comparison_config(copy));
+    entries[0].tags.colors.set(4);
+    REQUIRE(controller.save_comparison_config());
+    CHECK(idiff::load_comparison_config(sc.json.string()).groups[0].items[2].tags.empty());
+    controller.load_comparison_config(copy);
+    REQUIRE(entries.size() == 3);
+    CHECK(entries[0].tags.colors.count() == 2);
+    for (const auto& entry : entries)
+        CHECK(entry.tags.labels.count(entry.display_label) == 1);
+    controller.switch_to_comparison_group(1);
+    REQUIRE(entries.size() == 1);
+    CHECK(entries[0].tags.numbers[8]);
+    std::filesystem::remove_all(sc.dir);
+}

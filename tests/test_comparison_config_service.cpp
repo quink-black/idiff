@@ -20,6 +20,7 @@
 //   * clear() drops config and url cache (has_config -> false)
 
 #include <catch2/catch_test_macros.hpp>
+#include <nlohmann/json.hpp>
 
 #include "domain/comparison_config_service.h"
 #include "core/url_cache.h"
@@ -634,4 +635,82 @@ TEST_CASE("load: empty local base disables local resolution",
     // Must NOT be the local_image path; should be under cache root.
     REQUIRE(resolved != local_image);
     REQUIRE(resolved.string().find("cache") != std::string::npos);
+}
+
+TEST_CASE("Save As preserves legacy shapes, aliases and unknown fields", "[config][tags]") {
+    using nlohmann::json;
+    TempDir tmp;
+    const auto source = tmp.path() / "old.json";
+    const auto copy = tmp.path() / "new.json";
+    const auto original = json::parse(R"({
+        "extra": {"revision": 7},
+        "Cases": [null, {"meta": true, "Photos": [
+            {}, "a.png", {"PATH":"b.png", "tag":"B", "vendor":42,
+            "Tags":{"colors":["rose","blue"],"numbers":[1,9,0,10,1.5,"3"],
+                    "labels":[" draft ","draft","",null],"extra":"keep"}},
+            {"src":"c.png","tags":["legacy"]}, "untouched.png"
+        ]}, {"files":["other.png"]}]
+    })");
+    write_text(source, original.dump());
+    ComparisonConfigService svc;
+    REQUIRE(svc.load(source.string()).ok);
+    const auto& items = svc.config().groups.at(0).items;
+    REQUIRE(items.size() == 4);
+    CHECK(items[1].title == "B");
+    CHECK(items[1].tags.colors.to_ulong() == 9);
+    CHECK(items[1].tags.numbers.to_ulong() == 257);
+    CHECK(items[1].tags.labels == std::set<std::string>{"draft"});
+
+    for (const auto& item : items) write_text(tmp.path() / item.url, "data");
+    REQUIRE(svc.switch_to(0).ok);
+    idiff::ImageTags tags;
+    tags.colors.set();
+    tags.numbers.set(2);
+    tags.add_label("Caffè #1");
+    svc.set_tags(0, tags);
+    svc.set_tags(1, {});
+    svc.set_tags(2, tags);
+    REQUIRE(svc.save(copy.string()).empty());
+    CHECK(svc.config().source_path == copy.string());
+    CHECK(json::parse(std::ifstream(source)) == original);
+    const auto saved = json::parse(std::ifstream(copy));
+    auto expected = original;
+    auto& photos = expected["Cases"][1]["Photos"];
+    photos[1] = {{"url","a.png"},{"tags",{
+        {"colors", {"rose","ochre","teal","blue","violet"}},
+        {"numbers",{3}}, {"labels",{"Caffè #1"}}}}};
+    photos[2]["Tags"] = {{"extra","keep"}};
+    photos[3]["idiffTags"] = photos[1]["tags"];
+    CHECK(saved == expected);
+
+    auto loaded = idiff::load_comparison_config(copy.string());
+    REQUIRE(loaded.error.empty());
+    CHECK(loaded.groups[0].items[2].tags.colors.all());
+    CHECK(loaded.groups[0].items[0].tags.labels == tags.labels);
+    svc.set_tags(0, {});
+    REQUIRE(svc.save("").empty());
+    CHECK(idiff::load_comparison_config(copy.string()).groups[0].items[0].tags.empty());
+    CHECK_FALSE(svc.save(tmp.path().string()).empty());
+    CHECK(svc.config().source_path == copy.string());
+    CHECK(json::parse(std::ifstream(source)) == original);
+}
+
+TEST_CASE("Flat arrays, grouped arrays and URL maps round-trip tags", "[config][tags]") {
+    TempDir tmp;
+    const auto path = (tmp.path() / "config.json").string();
+    for (const auto* input : {R"(["x.png"])", R"([[],["x.png"]])",
+                              R"({"images":["x.png"]})", R"({"original":"file:///x.png"})"}) {
+        write_text(path, input);
+        auto cfg = idiff::load_comparison_config(path);
+        REQUIRE(cfg.error.empty());
+        REQUIRE(idiff::save_comparison_config(cfg, path).empty());
+        CHECK(nlohmann::json::parse(std::ifstream(path)) == nlohmann::json::parse(input));
+        auto& item = cfg.groups.at(0).items.at(0);
+        item.tags.numbers.set(8);
+        REQUIRE(idiff::save_comparison_config(cfg, path).empty());
+        auto restored = idiff::load_comparison_config(path);
+        REQUIRE(restored.error.empty());
+        CHECK(restored.groups[0].items[0].tags.numbers[8]);
+        CHECK(restored.groups[0].items[0].url == item.url);
+    }
 }

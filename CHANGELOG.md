@@ -4,6 +4,14 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.8.1] - 2026-12-19
+
+### Added
+
+- Save and Save As for open comparison configurations. Color, numeric and
+  text tags follow individual items across group switches and JSON reloads.
+  Existing configurations and custom metadata remain supported.
+
 ## [0.8.0] - 2026-12-19
 
 ### Added

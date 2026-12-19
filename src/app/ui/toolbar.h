@@ -36,6 +36,7 @@ struct ToolbarInputs {
     // menu items inert.
     std::function<void()> on_open_files;
     std::function<void()> on_open_comparison_config;
+    std::function<void(bool save_as)> on_save_comparison_config;
     std::function<void()> on_save_viewport;
     std::function<void()> on_request_quit;
     std::function<void()> on_reload_all_images;
