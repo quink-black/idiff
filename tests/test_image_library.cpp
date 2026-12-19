@@ -403,3 +403,36 @@ TEST_CASE("ImageLibrary releasing pixels clears the source frame cache",
     CHECK(probe->clears() == 1);
     CHECK(lib.at(0).texture == nullptr);
 }
+
+TEST_CASE("Tags follow media through reordering and eviction", "[image_library][tags]") {
+    FakeUploader up;
+    idiff::ImageLibrary lib(up);
+    lib.add(make_entry("b.png"));
+    lib.add(make_entry("a.png"));
+    auto& tags = lib.at(0).tags;
+    tags.colors.set(0).set(4);
+    tags.numbers.set(1).set(8);
+    tags.add_label("  first pass ");
+    tags.add_label("first pass");
+    tags.add_label("  ");
+    tags.add_label("review");
+    lib.sort_by_filename();
+    lib.release_entry_pixels(1);
+    REQUIRE(lib.at(0).tags.empty());
+    const auto& moved = lib.at(1).tags;
+    REQUIRE(moved.labels.size() == 2);
+    idiff::ImageTags filter;
+    CHECK(moved.matches(filter));
+    filter.colors.set(2);
+    CHECK_FALSE(moved.matches(filter));
+    filter.add_label("first pass");
+    CHECK(moved.matches(filter));
+    filter.labels.clear();
+    filter.numbers.set(8);
+    CHECK(moved.matches(filter));
+    filter.numbers.reset();
+    filter.colors.set(4);
+    CHECK(moved.matches(filter));
+    lib.remove(1);
+    CHECK(lib.at(0).tags.empty());
+}

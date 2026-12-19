@@ -277,6 +277,17 @@ void AppController::set_pairwise_mode(bool enabled) {
     }
 }
 
+void AppController::toggle_number_tag(int number, const ImageTags& filter) {
+    if (number < 1 || number > 9) return;
+    int ref = -1;
+    if (pairwise_mode_ && selection_->size() > 1) get_ref_index(ref);
+    for (int index : selection_->indices()) {
+        if (index == ref || index < 0 || index >= static_cast<int>(library_->size())) continue;
+        auto& tags = library_->at(index).tags;
+        if (tags.matches(filter)) tags.numbers.flip(number - 1);
+    }
+}
+
 bool AppController::select_group(int index) {
     auto group = group_indices(index);
     if (group.empty()) return false;
