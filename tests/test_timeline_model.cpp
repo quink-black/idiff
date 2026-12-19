@@ -304,3 +304,14 @@ TEST_CASE("TimelineModel: tick_playback returns false when length <= 1",
     REQUIRE_FALSE(tl.tick_playback(entries));
     REQUIRE(tl.current_frame() == 0);
 }
+
+TEST_CASE("Inspector excludes video sources even for single-frame clips",
+          "[timeline_model][inspector]") {
+    for (int frames : {1, 10}) {
+        auto clip = make_entry("clip.mp4", std::make_unique<StubSource>(frames));
+        REQUIRE(clip.image);
+        REQUIRE_FALSE(clip.is_still_image());
+        REQUIRE_FALSE(clip.still_histogram());
+        REQUIRE_FALSE(clip.histogram);
+    }
+}

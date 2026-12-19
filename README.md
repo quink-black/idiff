@@ -43,6 +43,21 @@ and restores multi-selection. idiff remembers the setting between sessions.
 
 ![diff](resource/diff.png)
 
+### Inspector views
+
+Choose **Histograms** to see a 256-bin RGB chart for each selected still
+image. Charts use the original pixels and update automatically on reload.
+Video sources are excluded, including from the histogram option in Statistics.
+
+Choose **Stacked Images** to see the selected images and current video frames
+in a vertical list. Each preview fits its panel independently of viewport zoom.
+
+In both views, click a header to collapse or expand it, drag it onto another
+header to reorder the panels, or drag the bottom border to adjust the height.
+The order is shared by the two views and resets when the selection count
+changes. Replacing a Pairwise candidate keeps the layout. The selected view
+is saved between sessions.
+
 ### Quality Metrics
 
 - PSNR, SSIM, MSE per-pair and per-image
@@ -148,7 +163,7 @@ instances, or pin one with `IDIFF_PID=<pid>`. See
 
 ### GitHub Actions
 
-Run **Build** with a version such as `0.6.0` to test Linux, macOS and
+Run **Build** with a version such as `0.7.0` to test Linux, macOS and
 Windows. Download the `idiff-windows` artifact and extract the enclosed
 ZIP before starting `idiff.exe`. The version is embedded in the executable.
 Windows requires the Visual C++ x64 runtime.
@@ -156,7 +171,7 @@ Windows requires the Visual C++ x64 runtime.
 **Release** calls the same build and also packages the macOS app.
 Enter a version and leave **Publish a GitHub Release** unchecked for a
 dry run. Check it to publish the tested archives for the selected commit.
-Pushing a tag such as `v0.6.0` publishes automatically after all jobs pass.
+Pushing a tag such as `v0.7.0` publishes automatically after all jobs pass.
 
 ### Prerequisites
 

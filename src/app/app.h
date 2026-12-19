@@ -6,6 +6,7 @@
 #include "core/image_comparator.h"
 #include "app/texture_types.h"
 #include "core/image.h"
+#include "core/metrics_engine.h"
 #include "domain/comparison_config_service.h"
 #include "domain/group_key.h"
 
@@ -74,6 +75,10 @@ struct ImageEntry {
     // from paths that take const ImageEntry& (e.g. DiffService).
     mutable std::unique_ptr<Image> image;
     mutable std::unique_ptr<Image> display_image;
+    // Allocated only for visible charts. Tied to native pixels, not GPU uploads.
+    std::unique_ptr<Histogram> histogram;
+    bool is_still_image() const noexcept;
+    const Histogram* still_histogram();
     SDL_Texture* texture = nullptr;
     std::vector<TextureTile> texture_tiles;
     int tex_w = 0;
@@ -102,6 +107,7 @@ struct ImageEntry {
     void release_pixel_data() {
         image.reset();
         display_image.reset();
+        histogram.reset();
         image_decoded = false;
         texture = nullptr;
         texture_tiles.clear();

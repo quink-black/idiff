@@ -34,7 +34,7 @@ jobs:
     steps:
       - id: validate
         env:
-          VERSION: ${{ inputs.version || '0.6.0' }}
+          VERSION: ${{ inputs.version || '0.7.0' }}
         run: |
           number=${VERSION#v}
           if [[ ! $number =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
