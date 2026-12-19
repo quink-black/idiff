@@ -1,5 +1,7 @@
 # Adapter template
 
+[Italiano](README-it.md) · [idiff](https://github.com/erathaowl/idiff/blob/master/README.md) · [GitHub](https://github.com/erathaowl/idiff)
+
 Copy this directory to `<config>/idiff-bridge/adapters/<name>` (or run
 `idiff-bridge new <name>`), then edit `adapter.toml` and `adapter.py`.
 Three files are the whole adapter: the manifest, the code, and its test.
@@ -37,3 +39,14 @@ where each answer goes.
       and the server's message.
 - [ ] The README of the service repository says how to install the link
       handler (`idiff-bridge install-url-handler`) where needed.
+
+
+## Template contract
+
+`open` reads `GET /api/config?batch=b1`. Each group needs a name and a list of items with `path`. Optional `title` labels each image. `meta.case_id` stays in the bridge session. Adapt `_groups_from` in [adapter.py](https://github.com/erathaowl/idiff/blob/master/tools/idiff-bridge/template/adapter.py) to match the service.
+
+```json
+{"groups":[{"name":"case-7","meta":{"case_id":7},"items":[{"path":"input/a.png","title":"A"}]}]}
+```
+
+The template’s **Mark reviewed** button (Alt+1) calls `mark`. It posts `{"case":7,"verdict":"reviewed"}` to `/api/verdict` for this example and advances one group. Test against fakes first.

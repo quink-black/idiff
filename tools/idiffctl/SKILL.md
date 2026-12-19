@@ -10,6 +10,8 @@ description: |
 
 # idiffctl
 
+[Italiano](SKILL-it.md) · [idiff](../../README.md) · [GitHub](https://github.com/erathaowl/idiff)
+
 `idiffctl.py` in this skill directory is the command-line client. It is
 executable, so it runs from any working directory as
 `<skill-dir>/idiffctl.py`; the examples below write just `idiffctl.py` for
@@ -33,7 +35,7 @@ stderr. The user sees every change in the idiff window immediately.
    and then read that image file.
 
 ENTRY is an index or a path. Indices shift after `load` or `rm`, so pass
-paths. A relative path is resolved against the current directory.
+paths when unique. For shared paths refresh indices with `state`. A relative path is resolved against the current directory.
 
 ## Output size
 
@@ -59,6 +61,7 @@ paths. A relative path is resolved against the current directory.
 ```bash
 idiffctl.py open /data/ref.png /data/out.png    # load, or start idiff
 idiffctl.py state --brief
+idiffctl.py view --group-mode none
 idiffctl.py ref /data/ref.png                   # the "A" side
 idiffctl.py select /data/ref.png /data/out.png  # what is compared
 idiffctl.py view --mode difference              # split | overlay | difference | reveal
@@ -127,3 +130,6 @@ change which decoder handles a GIF.
   large images the window pauses until they finish.
 - `open --new` always starts another window. Without it, files go into
   the running window, which may already hold the user's own session.
+
+
+See the [command and option reference](README.md) and [RPC schemas](../../docs/rpc-design.md). Save comparison JSON in the GUI. Verify the first group after loading a config.

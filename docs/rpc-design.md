@@ -1,20 +1,6 @@
-# idiff RPC + MCP — Design, Status, and Roadmap
+# idiff JSON-RPC 2.0 and MCP · 0.8.1
 
-> **Audience:** future contributors and AI agents resuming this work,
-> potentially on a different machine (notably Windows).
-> **Last updated:** 2026-11-06: `library.duplicate` compares two frames
-> of one multi-frame source, `state.get` reports per-entry frame
-> offsets, and animated GIFs are multi-frame sources. The `idiffctl`
-> CLI and its agent skill remain the primary agent channel; the MCP
-> shim is in maintenance mode (Phase 1 + 2 complete, Phase 4
-> partially done).
-
-This document is the load-bearing reference for the RPC subsystem.
-When you (human or agent) sit down to continue this work — especially
-on Windows — read this top to bottom, then jump to "Resuming Work" at
-the end.
-
----
+[Italiano](rpc-design-it.md) · [idiff](../README.md) · [GitHub](https://github.com/erathaowl/idiff)
 
 ## 1. Paradigm: Single-State Multi-Channel
 
@@ -135,7 +121,7 @@ Two motivating user scenarios (the original "why"):
 
 - **Why JSON-RPC 2.0 (not MCP directly).** Three reasons:
   1. The protocol is small enough to implement from scratch (see the
-     17 unit tests in `test_rpc_dispatcher.cpp`).
+     unit tests in `test_rpc_dispatcher.cpp`).
   2. Decouples idiff from MCP version churn — the MCP shim lives in
      Python and can evolve separately.
   3. Any tool that speaks bytes can drive idiff (CLI, raw `socat`,
@@ -151,12 +137,12 @@ Two motivating user scenarios (the original "why"):
 | `src/app/rpc/rpc_server.{h,cpp}` | Asio-backed transport (UDS on POSIX, named pipe on Windows). Owns the I/O thread (and accept thread on Windows) and the request queue. Rebuilds its own listener after an accept error, or once its socket path stops naming its socket. |
 | `src/app/rpc/socket_paths.{h,cpp}` | Path / label composition + stale-socket sweep (POSIX). A path is stale only when nothing answers it *and* its pid no longer exists. |
 | `src/app/rpc/socket_paths_win32.cpp` | Windows named-pipe path / label composition + enumeration (no stale cleanup needed). |
-| `src/app/app_rpc_methods.cpp` | All 29 method handlers as `App::register_rpc_methods()`. Member function so handlers reach `App` privates. |
+| `src/app/app_rpc_methods.cpp` | All 30 method handlers as `App::register_rpc_methods()`. Member function so handlers reach `App` privates. |
 | `src/app/rpc_params.{h,cpp}` | Parameter validation and entry resolution (index or path) shared by the handlers; compiled into the tests directly. |
 | `src/app/rpc_queries.{h,cpp}` | Per-image JSON for `metrics.compare` and `pixel.sample` (MetricsEngine, pixel sampler). |
 | `src/app/screenshot_composer.{h,cpp}` | Pure renderer: viewport state + entries → `cv::Mat`. Used by both the GUI Save flow and `view.screenshot`. |
-| `tests/test_rpc_dispatcher.cpp` | 17 unit tests covering protocol edge cases. |
-| `tests/test_rpc_server.cpp` | 7 integration tests (platform-abstracted transport client). |
+| `tests/test_rpc_dispatcher.cpp` | Unit tests covering protocol edge cases. |
+| `tests/test_rpc_server.cpp` | Integration tests (platform-abstracted transport client). |
 | `tests/test_rpc_params.cpp` | Entry references: index, verbatim and same-file paths, shared path, missing path, field exclusivity. |
 | `tests/test_rpc_queries.cpp` | Metric JSON (identical images, known MSE, size mismatch) and pixel samples (8-bit, 16-bit, out of bounds). |
 | `tests/test_socket_paths.cpp` | Sweep tests: which `/tmp/idiff-*.sock` files get removed and which are left alone (POSIX). |
@@ -164,7 +150,7 @@ Two motivating user scenarios (the original "why"):
 | `tools/idiffctl/idiffctl.py` | Command-line client: one JSON document per command, exit status per failure class. |
 | `tools/idiffctl/test_idiffctl.py` | idiffctl against fake servers on Unix sockets; registered with ctest as `idiffctl`. |
 | `tools/idiffctl/SKILL.md` | Agent skill that teaches coding agents to use idiffctl; the directory is symlinked into the agent's skill directory. |
-| `tools/idiff-mcp/idiff_mcp_server.py` | MCP shim (maintenance mode). 28 tools that map onto idiff RPC. |
+| `tools/idiff-mcp/idiff_mcp_server.py` | MCP shim (maintenance mode). 29 tools that map onto idiff RPC. |
 | `tools/idiff-mcp/setup.sh` | Provision the local venv, print the `mcp.json` snippet (POSIX). |
 | `tools/idiff-mcp/setup.ps1` | Same for Windows (PowerShell). |
 | `tools/idiff-mcp/README.md` | User-facing setup / usage docs. |
@@ -185,7 +171,7 @@ All methods live in `src/app/app_rpc_methods.cpp`.
 entries whose `path` (as `state.get` reports it) equals it verbatim;
 when none does, the entries whose path names the same file once
 symlinks and `.` / `..` are resolved. Exactly one entry must match:
-the library does not deduplicate, so a path several entries share is
+comparison items and frame duplicates can share a path, which is
 rejected with InvalidParams and the message lists their indices.
 Below, *entry* stands for `index:int | path:string`. `library.duplicate`
 creates a second entry with the same path, so address either entry by
@@ -216,7 +202,7 @@ integer index afterwards; a path that matches both is rejected.
 | `library.remove` | `{entry}` | `{}` |
 | `library.reload_all` | none | `{}` — re-decode every entry from disk |
 | `library.set_loader_backend` | `{backend:"imagemagick"\|"opencv"\|"ffmpeg"}` | `{backend}` — switch decoder + reload. GIF entries backed by `VideoFileSource` or `GifMagickSource` ignore this setting |
-| `selection.set` | `{indices:[int]}` or `{entries:[int\|string]}` | `{}` (rejected with InvalidParams when group-by-name is on and the indices span more than one comparison) |
+| `selection.set` | `{indices:[int]}` or `{entries:[int\|string]}` | `{}` (rejected with InvalidParams when grouping is on and the indices span more than one comparison) |
 | `selection.select_group` | `{entry}` | `{changed:bool, indices:[int]}` |
 | `selection.select_range` | `{from:int, to:int}` | `{changed:bool, indices:[int]}` |
 | `view.set_mode` | `{mode:"split"\|"overlay"\|"difference"\|"reveal", slider?:float}` | `{}` |
@@ -226,7 +212,7 @@ integer index afterwards; a path that matches both is rejected.
 | `view.set_zoom_pan` | `{zoom?:float, pan_x?:float, pan_y?:float}` | `{}` — all fields optional |
 | `view.set_channel` | `{channel:"r"\|"g"\|"b"\|"a"\|"y"\|"u"\|"v"\|"none"\|"rgb"}` | `{}` |
 | `view.screenshot` | `{path:string, mode?, slider?}` | `{path,width,height,bytes}` |
-| `comparison_config.load` | `{path:string}` | `{entries:int, groups:int, current_group:int}` — JSON shape and the URL/local-mirror rules are documented in `docs/comparison-config-format.md` |
+| `comparison_config.load` | `{path:string}` | `{entries:int, groups:int, current_group:int}` — JSON shape and the URL/local-mirror rules are documented in [the format guide](comparison-config-format.md) |
 | `comparison_config.switch_group` | `{group_index:int}` | `{entries:int, current_group:int}` |
 | `actions.set` | `{actions:[{label:string, command:[string], key?:string}]}` | `{count:int}` — replaces the buttons a client registered for the actions panel (`[]` removes them); `count` is the total number of buttons, including those from the user's `actions.json`. `key` is `[ctrl+][alt+][shift+]<a-z\|0-9\|f1-f12>` |
 | `actions.run` | `{index:int}` | `{}` — starts the command of button `index` of `actions.get`, as a click does; returns once the command has started. The child gets `IDIFF_PID` in its environment |
@@ -263,7 +249,7 @@ call as a whole still succeeds.
 Defined in `tools/idiff-mcp/idiff_mcp_server.py`. Each tool is a thin
 shim over one RPC method. A failed call is returned with `isError` set.
 The shim is in maintenance mode: it gains a tool when an RPC method is
-added, and nothing beyond that (see section 6, "Agent channels"). The table is the shim's tool surface, not
+added, and nothing beyond that (see section 6). The table is the shim's tool surface, not
 the full RPC method list: `app.identity` is consumed by the discovery
 probe and has no direct tool.
 
@@ -313,184 +299,18 @@ the user always knows which window the agent is talking to.
 
 ---
 
-## 6. Roadmap
+## 6. Client integration
 
-### Agent channels
+[CLI](../tools/idiffctl/README.md) · [MCP](../tools/idiff-mcp/README.md) · [Bridge](../tools/idiff-bridge/README.md) · [JSON](comparison-config-format.md)
 
-Two clients ship for AI agents. Both are channels onto the same `App`
-state, built on the same `idiff_client.py`:
-
-| Channel | Serves | Cost to the agent |
-|---|---|---|
-| `tools/idiffctl` (with its `SKILL.md`) | agents that run shell commands | a skill description; one shell call per command, one JSON document back |
-| `tools/idiff-mcp` | hosts that only speak MCP | a resident server process with its own venv; every tool schema held in context |
-
-idiffctl is the primary channel. A typical session loads a few images,
-picks a reference, reads metrics and perhaps takes a screenshot; for
-that, the MCP shim's fixed costs outweigh what it adds, and some coding
-agents have no MCP support at all. The shim is in maintenance mode: a
-new RPC method gets a 1:1 tool, and MCP-specific features (resources,
-composite tools, elicitation) are not pursued. A new RPC method is
-reachable from idiffctl at once through `call`; it gets a dedicated
-command when agents use it often.
-
-### Phase 1 — POSIX RPC + MCP (✅ DONE on `feature/rpc-phase1`)
-
-- [x] `5acb213` Scaffold (idiff_rpc lib + Asio dep + `IDIFF_HAVE_RPC`)
-- [x] `aee8b6f` JSON-RPC 2.0 dispatcher + 17 unit tests
-- [x] `658c83d` Asio UDS transport + 4 integration tests
-- [x] `85e2e2f` Wire server into `App::frame()` lifecycle
-- [x] `4ea511b` Extract `compose_viewport()` + `Viewport::set_overlay_slider_pos`
-- [x] `f42d17b` 7 Phase-1 method handlers
-- [x] `bdcf8e4` Identity + status bar chip + window title + cell-label `[N]` prefix + stale-socket sweep + `app.identity` / `app.list_instances`
-- [x] `766de41` Python MCP server with auto-discovery
-
-**Total:** 8 commits, 303/303 tests green, end-to-end MCP smoke test
-passing.
-
-### Phase 2 — Windows support (✅ DONE on `feature/rpc-phase1`)
-
-- [x] **Transport switch on Windows.** Option (A): Named pipes via Asio.
-  `asio::windows::stream_handle` wraps connected pipe HANDLEs.
-  Framing is identical (4-byte BE length + JSON). Path:
-  `\\.\pipe\idiff-<pid>`. Accept thread issues `ConnectNamedPipe`
-  with OVERLAPPED + `WaitForMultipleObjects` on (pipe-event,
-  shutdown-event); posts connected HANDLE to I/O thread which wraps
-  it in `stream_handle` and starts the session. Adds +1 background
-  thread on Windows (accept thread + Asio I/O thread = 2; POSIX has
-  1).
-- [x] **Stale-server sweep on Windows.** Named pipes are kernel objects
-  that vanish when the server exits. `sweep_stale_sockets()` on
-  Windows uses `FindFirstFileW("\\.\pipe\idiff-*")` enumeration;
-  `alive` is always `true` for enumerated pipes, `removed` is always
-  `false`. No probe or unlink step is needed. Lives in
-  `socket_paths_win32.cpp`.
-- [x] **MCP client.** `idiff_client.py` uses `ctypes` to call
-  `kernel32.CreateFileW` / `ReadFile` / `WriteFile` / `CloseHandle`
-  for deterministic byte-mode named-pipe I/O on Windows (Python's
-  `open()` on `\\.\pipe\*` has version-dependent quirks). Discovery
-  uses `FindFirstFileW` enumeration via `ctypes`. No pywin32
-  dependency.
-- [x] **Identity tag.** Window title + status-bar chip already
-  cross-platform; `::getpid()` replaced with
-  `::GetCurrentProcessId()` on Windows.
-- [x] **Top-level CMake.** `IDIFF_HAVE_RPC` is now set unconditionally.
-  On Windows, `ws2_32` is linked and `_WIN32_WINNT=0x0601` is set
-  as a PUBLIC compile definition on `idiff_rpc`.
-- [x] **Tests.** `test_rpc_server.cpp` refactored with platform-abstracted
-  transport helpers (`connect_transport`, `send_frame`, `recv_frame`,
-  etc.) — same test logic on both platforms.
-- [x] **MCP setup script.** `tools/idiff-mcp/setup.ps1` mirrors
-  `setup.sh` for Windows.
-
-### Phase 3 — Async / events (deferred, no design yet)
-
-- [ ] Long-running operations should not block `drain()`. Move to
-  `task.start` returning a token + `task.poll` / `task.wait`.
-- [ ] Subscriptions: `events.subscribe` returns a stream of state-
-  change notifications. Probably a separate channel (a second pipe
-  or a server-streamed JSON-RPC dialect).
-
-### Phase 4 — Coverage extension (partially done)
-
-- [x] `metrics.compare` (PSNR, SSIM, MSE against a reference).
-- [x] `pixel.sample`.
-- [ ] `pixel.histogram` and per-image statistics (`MetricsEngine::compute_single`).
-- [x] MCP tool for `view.set_group_mode`.
-- [x] `comparison_config.load` / `comparison_config.switch_group` (shipped in 0.3.1).
-- [x] `timeline.set_frame` / `timeline.set_frame_offset` for video (shipped in 0.3.1).
-- [x] `library.duplicate` for comparing two frames of one multi-frame source, with `state.get` exposing per-entry frame offsets.
-
----
-
-## 7. Resuming Work
-
-**You are an agent or human resuming this initiative on a new
-machine.** Read this section in order.
-
-### 1. Confirm where Phase 1+2 left off
+Open a window first. From the repository root, confirm the PID, then request the state. Replace 12345 with the actual PID.
 
 ```bash
-cd /path/to/idiff
-git log --oneline | head -10
+python3 tools/idiffctl/idiffctl.py instances
+python3 tools/idiffctl/idiffctl.py --pid 12345 state --brief
+python3 tools/idiffctl/idiffctl.py --pid 12345 call view.set_mode '{"mode":"overlay","slider":0.4}'
 ```
 
-You should see the Phase 1 and Phase 2 commits on a branch like
-`feature/rpc-phase1`. If they are missing, you are on the wrong
-branch — `git fetch && git checkout feature/rpc-phase1`.
+On Windows use `python` from PowerShell. Use absolute paths in raw calls. Re-read state after mutations. Grouping can reject cross-group selections. Pairwise can reduce the selection to two. `state.get` uses display labels for channels. Send lowercase enum values to `view.set_channel`. A failed configuration load can return the previous session. Verify expected paths.
 
-```bash
-cmake -B build && cmake --build build -j && ctest --test-dir build
-```
-
-Expect the full suite green (329 tests as of 0.4.0) on POSIX. On
-Windows the RPC tests should also pass now.
-
-### 2. Read the code in this order
-
-1. `docs/rpc-design.md` (this file) — paradigm, status, decisions.
-2. `src/app/rpc/rpc_dispatcher.{h,cpp}` — protocol layer, easiest to grok.
-3. `src/app/rpc/rpc_server.cpp` — threading model and framing (POSIX + Windows).
-4. `src/app/rpc/socket_paths.{h,cpp}` — POSIX path/label/sweep.
-5. `src/app/rpc/socket_paths_win32.cpp` — Windows named-pipe path/label/enumeration.
-6. `src/app/app_rpc_methods.cpp` — the public API surface.
-7. `tools/idiffctl/idiff_client.py` — Python client (UDS + named pipe).
-
-### 3. Verify the live wire still works
-
-**POSIX:**
-
-```bash
-./build/src/app/idiff.app/Contents/MacOS/idiff &  # or platform equivalent
-sleep 2
-ls /tmp/idiff-*.sock
-# In another shell:
-python3 -c "
-import socket, struct, json
-p = '/tmp/idiff-<pid>.sock'  # fill in
-s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM); s.connect(p)
-body = json.dumps({'jsonrpc':'2.0','method':'app.identity','id':1}).encode()
-s.sendall(struct.pack('>I', len(body)) + body)
-n = struct.unpack('>I', s.recv(4))[0]; print(s.recv(n).decode())
-"
-```
-
-**Windows:**
-
-```powershell
-# Start idiff.exe, then in PowerShell:
-python -c "
-from idiff_client import IdiffClient
-c = IdiffClient(r'\\.\pipe\idiff-<pid>')  # fill in pid
-print(c.call('app.identity'))
-c.close()
-"
-```
-
-### 4. Phase 3 starting point
-
-The user values:
-
-- **Mature cross-platform libraries**, no hand-rolled sockets
-  (drove the choice of standalone-asio).
-- **Terse, dense responses** — lead with the answer, no closing
-  summaries.
-- **Single-State Multi-Channel** as the load-bearing concept (this
-  document is named after it).
-
-The user's working pattern with idiff is **many open/close cycles
-per session, usually one window at a time** — which is why
-auto-discovery + on-startup stale sweep is the default and pinning
-via `IDIFF_PID` is the escape hatch, not the norm.
-
-### 6. Don't
-
-- Don't expand RPC method scope without flagging it as Phase 3/4 —
-  Phase 1 was deliberately constrained.
-- Don't add async / events as part of Phase 2; they belong in Phase 3
-  with their own design pass.
-- Don't break the dispatcher / server split. The dispatcher having
-  zero socket dependencies is the property that makes it cheap to
-  unit-test and to swap transports.
-- Don't replace standalone-asio with anything more exotic; the user
-  has already validated this choice.
+In 0.8.1 use the GUI for tag editing, filtering, Pairwise activation and saving the comparison JSON. `view.screenshot` exports a rendered image. For new endpoints update [handlers](../src/app/app_rpc_methods.cpp), validation, tests, client schemas and both reference tables. Run CTest and check Windows pipes and POSIX sockets separately.

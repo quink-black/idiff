@@ -1,5 +1,7 @@
 # CODEBUDDY.md
 
+[Italiano](CODEBUDDY-it.md) · [idiff](README.md) · [GitHub](https://github.com/erathaowl/idiff)
+
 This file provides guidance to CodeBuddy Code when working with code in this repository.
 
 ## Build Commands
@@ -9,11 +11,11 @@ This file provides guidance to CodeBuddy Code when working with code in this rep
 cmake -B build -DCMAKE_BUILD_TYPE=Release
 
 # Build
-cmake --build build -j$(sysctl -n hw.ncpu)
+cmake --build build --parallel
 
 # Build and run all tests
-cmake --build build --target idiff_tests
-cd build && ctest --output-on-failure
+cmake --build build --parallel
+ctest --test-dir build --output-on-failure
 
 # Run a single test by name
 ./build/tests/idiff_tests "test case name"
@@ -22,7 +24,8 @@ cd build && ctest --output-on-failure
 ./build/tests/idiff_tests --list-tests
 
 # Debug build with sanitizers (ASAN + UBSAN enabled by default in Debug)
-cmake -B build -DCMAKE_BUILD_TYPE=Debug
+cmake -B build-debug -DCMAKE_BUILD_TYPE=Debug
+cmake --build build-debug --parallel
 ```
 
 ### CMake Options
@@ -77,7 +80,7 @@ bundled clients for AI agents:
   the actions panel). Service-specific behaviour belongs in an adapter,
   not in idiff; `SKILL.md` there teaches an agent to write one.
 
-**Read `docs/rpc-design.md` before touching anything under `src/app/rpc/`,
+**Read [docs/rpc-design.md](docs/rpc-design.md) before touching anything under `src/app/rpc/`,
 `src/app/app_rpc_methods.cpp`, `src/app/rpc_params.*`,
 `src/app/rpc_queries.*`, `tools/idiffctl/`, or `tools/idiff-mcp/`.** That document covers the paradigm, threading
 model, method reference, agent channels, and current status.
@@ -99,7 +102,7 @@ model, method reference, agent channels, and current status.
 - **MediaSource abstraction**: `ImageFileSource` (stills), `YuvRawSource` (raw YUV), and `VideoFileSource` (video containers; the latter two are FFmpeg-gated) share a common interface for multi-frame support.
 - **Lazy diff cache**: `DiffService` invalidates via `mark_dirty()` and recomputes on next `update()`. `LazyLoadCache` (LRU) keeps recently deselected pixels resident instead of decoding every frame at load time.
 - **URL cache**: `UrlCache` downloads via system `curl`, caches to disk, background-prefetches adjacent comparison groups, and resolves already-unpacked local files before downloading.
-- **Single-state, multi-channel**: GUI and the JSON-RPC server mutate the same `AppController` state; RPC handlers run on the main thread via `RpcServer::drain()` once per frame. See `docs/rpc-design.md`.
+- **Single-state, multi-channel**: GUI and the JSON-RPC server mutate the same `AppController` state; RPC handlers run on the main thread via `RpcServer::drain()` once per frame. See [docs/rpc-design.md](docs/rpc-design.md).
 
 ### Data Flow (Core Comparison)
 
@@ -112,7 +115,7 @@ File path / URL
   -> ImageLibrary (owns entry collection)
   -> SelectionModel (A/B selection + swap toggle)
   -> DiffService (lazy heatmap recomputation)
-  -> Viewport (Split/Overlay/Difference rendering)
+  -> Viewport (Split/Overlay/Difference/Reveal rendering)
 ```
 
 ### Known Issues
@@ -141,3 +144,13 @@ The `idiffctl` ctest entry runs `tools/idiffctl/test_idiffctl.py` (Python 3 unit
 - C++17, no extensions (`CMAKE_CXX_EXTENSIONS OFF`)
 - `compile_commands.json` is exported for tooling
 - Third-party dependencies via FetchContent (imgui, Catch2, nfd, nlohmann_json, asio) with system-package fallbacks; LibRaw, ImageMagick, and FFmpeg are detected on the system only
+
+
+## Fork maintenance · 0.8.1
+
+[Build](https://github.com/erathaowl/idiff/actions/workflows/ci.yml) · [Release](https://github.com/erathaowl/idiff/actions/workflows/release.yml) · [JSON](docs/comparison-config-format.md) · [RPC](docs/rpc-design.md) · [CLI](tools/idiffctl/README.md) · [Bridge](tools/idiff-bridge/README.md) · [MCP](tools/idiff-mcp/README.md) · [Changelog](CHANGELOG.md)
+
+- [AppController](src/app/controller.cpp) owns selection changes, Pairwise and numeric tags. [Media List](src/app/ui/image_list.cpp) uses an OR filter without renumbering entries. Keep pinned references stable when changing candidates.
+- [ComparisonConfigService](src/domain/comparison_config_service.cpp) retains group edits. The [JSON writer](src/core/comparison_config.cpp) patches the original structure using the group pointer and item position. Test aliases, skipped items, repeated URLs, removal, Save As failure and unknown metadata.
+- [Inspector](src/app/ui/inspector.cpp) shares layout between Histograms and Stacked Images. Check stills, video and candidate replacement. [Viewport](src/app/ui/viewport_panel.cpp) and [export](src/app/screenshot_composer.cpp) cover Split, Overlay, Diff and Reveal.
+- Keep GUI-only operations separate from documented RPC methods. The MCP server imports the client from its sibling `tools/idiffctl` directory. For packaging check both paths.

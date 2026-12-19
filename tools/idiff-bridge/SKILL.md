@@ -11,8 +11,10 @@ description: |
 
 # idiff-bridge
 
+[Italiano](SKILL-it.md) · [idiff](../../README.md) · [GitHub](https://github.com/erathaowl/idiff)
+
 `idiff-bridge` is a small CLI plus a framework in this directory. Each
-adapter is three files; the template in `template/` is a working adapter
+adapter has three implementation files; the template in `template/` is a working adapter
 whose two actions are `open` (loads a config from the service) and `mark`
 (posts a verdict, then moves to the next group).
 
@@ -68,6 +70,9 @@ Every command prints one JSON document on stdout. Adapters live in
 - Never print to stdout from an adapter; stdout carries the CLI's JSON.
 - Images are passed to idiff as paths idiff can open, typically local
   paths under a mount. The config file must sit in the directory the
-  relative paths are relative to, or the paths must be absolute.
+  relative paths are relative to, or use HTTP(S) URLs.
 - A change to idiff itself is warranted only when a user with no service
   would want it too; otherwise the adapter does the work.
+
+
+[Setup](README.md) · [Template](template/README.md). Use `ctx.act(labels, params, replace=False)` to append buttons. Manifest parameter types override method annotations. On macOS use `install-url-handler --app-dir DIR` to choose the application directory.

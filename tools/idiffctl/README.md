@@ -1,5 +1,7 @@
 # idiffctl
 
+[Italiano](README-it.md) · [idiff](../../README.md) · [GitHub](https://github.com/erathaowl/idiff)
+
 Command-line client for the JSON-RPC server that every running idiff
 window hosts (`/tmp/idiff-<pid>.sock` on POSIX, `\\.\pipe\idiff-<pid>`
 on Windows). It is meant for scripts and AI agents: every command prints
@@ -10,20 +12,39 @@ It needs Python 3.8 or newer and nothing outside the standard library,
 so there is no virtual environment to set up.
 
 ```bash
-tools/idiffctl/idiffctl.py open a.png b.png     # starts idiff if none is running
-tools/idiffctl/idiffctl.py state --brief
-tools/idiffctl/idiffctl.py ref a.png            # paths as `state` reports them
-tools/idiffctl/idiffctl.py metrics              # PSNR / SSIM / MSE vs. the reference
-tools/idiffctl/idiffctl.py sample 120 80        # pixel values at native x, y
-tools/idiffctl/idiffctl.py view --mode difference
-tools/idiffctl/idiffctl.py shot /tmp/view.png
-tools/idiffctl/idiffctl.py call comparison_config.switch_group '{"group_index": 2}'
+python3 tools/idiffctl/idiffctl.py open a.png b.png
+python3 tools/idiffctl/idiffctl.py view --group-mode none
+python3 tools/idiffctl/idiffctl.py select a.png b.png
+python3 tools/idiffctl/idiffctl.py ref a.png
+python3 tools/idiffctl/idiffctl.py state --brief
+python3 tools/idiffctl/idiffctl.py metrics
+python3 tools/idiffctl/idiffctl.py sample 120 80
+python3 tools/idiffctl/idiffctl.py view --mode difference
+python3 tools/idiffctl/idiffctl.py shot out.png
 ```
 
-Run `idiffctl.py --help` and `idiffctl.py COMMAND --help` for every
-option. `call` sends any method listed in
-[`docs/rpc-design.md`](../../docs/rpc-design.md), so methods without a
-dedicated command are still reachable.
+## Command reference
+
+From the repository root run `python3 tools/idiffctl/idiffctl.py COMMAND`. Use `python` in PowerShell. Add `--help` to a command for its accepted values. Global options are `--pretty`, `--timeout SECONDS` (30 by default) and `--pid PID`.
+
+| Command | Arguments and effect |
+|---|---|
+| `instances` | Discover live windows. |
+| `open PATH...` | Load or launch. `--new` starts a separate window. `--bin PATH` selects the binary. `--wait SECONDS` controls startup (20 by default). |
+| `state` | `--brief` omits the full list of entries. |
+| `load PATH...`, `rm ENTRY` | Append files or remove an entry from the running library. |
+| `ref ENTRY` | Set the reference. |
+| `select ENTRY...` | Replace the selection. Alternatives are `--group ENTRY`, `--range FROM TO` and `--clear`. |
+| `view` | `--mode split/overlay/difference/reveal`, `--slider 0..1`, `--group-mode none/by_name/by_folder`, `--channel none/rgb/r/g/b/a/y/u/v`. Pick one value per option. |
+| `view` | `--zoom 1` = 1:1, `--pan-x` and `--pan-y` in screen pixels. |
+| `view --mode reveal` | `--radius`, `--gain`, `--smooth` / `--no-smooth`, `--normalize` / `--no-normalize`, `--normalize-sigma`, `--palette gray/inferno/viridis/coolwarm`, `--reveal-channel luma/red/green/blue/chroma_rg/chroma_by/lab_a/lab_b`. |
+| `frame N` | Jump to a zero-based frame. |
+| `metrics [--ref ENTRY] [ENTRY...]` | Compare targets to the reference. Identical images yield `identical=true` and `psnr=null`. |
+| `sample X Y [ENTRY...]` | Read native pixel values. Check each result for an error. |
+| `shot PATH` | Export PNG or JPEG with optional `--mode` and `--slider`. |
+| `call METHOD [PARAMS]` | Send a [JSON-RPC request](../../docs/rpc-design.md). Quote the JSON and use absolute paths. |
+
+After a load, a sort or a removal, refresh indices with `state`. Use an index for duplicates. Verify the expected paths after `comparison_config.load`. Use the GUI to save configuration tags.
 
 ## Conventions
 

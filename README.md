@@ -1,16 +1,26 @@
 # idiff
 
-Cross-platform media (image + video) comparison tool.
+[Italiano](README-it.md) · [GitHub](https://github.com/erathaowl/idiff) · [Release](https://github.com/erathaowl/idiff/releases/latest) · [Actions](https://github.com/erathaowl/idiff/actions) · [Upstream](https://github.com/quink-black/idiff)
 
-![img.png](resource/img.png)
+Compare images and video frames with [idiff 0.8.1](https://github.com/erathaowl/idiff/releases/tag/v0.8.1). Extract the complete [Windows x64 ZIP](https://github.com/erathaowl/idiff/releases/download/v0.8.1/idiff-v0.8.1-windows.zip) and run `idiff.exe` beside its DLLs. macOS users can open the [DMG](https://github.com/erathaowl/idiff/releases/download/v0.8.1/idiff-v0.8.1-macos.dmg) or extract the [ZIP](https://github.com/erathaowl/idiff/releases/download/v0.8.1/idiff-v0.8.1-macos.zip). Build from source on Linux.
+
+[Comparison JSON](docs/comparison-config-format.md) · [CLI](tools/idiffctl/README.md) · [RPC](docs/rpc-design.md) · [MCP](tools/idiff-mcp/README.md) · [Bridge](tools/idiff-bridge/README.md) · [Changelog](CHANGELOG.md)
+
+## First comparison
+
+Drag two files into the window or choose **File → Open Media...**. Set **Media List → No Grouping** to compare arbitrary filenames. Check both rows, right-click the original and choose **Mark as Reference**. In Overlay drag the divider, then switch to Diff to locate differences. Reopen hidden panels from **View**.
+
+![Media List, Viewport, Inspector](resource/img.png)
+
+Drag a row to reorder. Shift+click a filename for a range. Right-click for **Select All**, **Select Only This**, **Select Group**, **Invert Selection** or **Unselect All** where available. **Remove**, **Remove Selected** and **Remove All** unload entries and leave disk files intact.
 
 ## Features
 
 ### Comparison Modes
 
-- **Split** — side-by-side grid, auto-upscales different-resolution images (Lanczos / Nearest / Bilinear / Area)
+- **Split** — side-by-side grid, auto-upscales different-resolution images (Lanczos / Nearest / Bilinear / Bicubic)
 - **Overlay** — slider with drag handle that wipes between the reference image and any other selected image
-- **Difference** — pixel-level heatmap of the reference vs every other selected image, with adjustable amplification and color scheme (Inferno / Viridis / Magma / Turbo / Coolwarm)
+- **Difference** — pixel-level heatmap of the reference vs every other selected image, with adjustable amplification and color scheme (Gray / Inferno / Viridis / Coolwarm)
 
 The **reference image**, tagged `[Ref]` in the media list, feeds Overlay
 and Difference. By default, the first selected row is the reference.
@@ -26,7 +36,7 @@ directory for same-folder batches.
 
 Click **Tags** beside a file in **Media List**, or right-click its name and
 choose **Tags**. Combine any of five colors, numbers 1–9 and text labels.
-Press Enter to add a label. Uncheck a tag to remove it.
+Press Enter or click **Add** to add a label. Uncheck a tag to remove it or use **Clear tags** to remove all tags on that item.
 
 **Ctrl+1** through **Ctrl+9** toggle a number on each selected row that
 matches the current filter. In Pairwise mode the shortcut targets the
@@ -87,6 +97,44 @@ and restores multi-selection. idiff remembers the setting between sessions.
 ![overlay](resource/overlay.png)
 
 ![diff](resource/diff.png)
+
+### Reveal
+
+Select one image to expose faint structure. Reveal subtracts a blurred background. Start with **Luma**, radius 30 px and gain 40×. A larger radius (2–200 px) exposes broader features. Higher gain (1–200×) makes small variations more visible. Try Red, Green, Blue, Chroma R-G, Chroma B-Y or `Lab a*/b*` for color artifacts.
+
+**Smooth** reduces grain. **Local** normalizes by local magnitude (10–400 px). Gray and Coolwarm preserve the sign of the residual. Inferno and Viridis display its magnitude.
+
+### Viewport and Inspector controls
+
+| Control | Usage |
+|---|---|
+| Split | Auto, Row, Col or NxM. Set columns with C. Choose Nearest in Upscale for sharp pixel edges. |
+| Diff | Set Amp from 1× to 50×. Check the selected channel before interpreting color differences. |
+| Background | Black, White, Red, Green, Blue, Dark Checker, Light Checker. Inspect transparent edges on two backgrounds. |
+| Properties | Check dimensions, bit depth, format and available profile information per selection. |
+| Pixel | Shift+click or P pins a sample under the pointer. Enter X/Y and choose Add, edit coordinates, remove with x or use Clear. Switch RGB/YUV where available. |
+| Metrics | Compute Metrics compares each partner against Ref. For the same size and format look for lower MSE and higher PSNR/SSIM. |
+| Statistics | Compute All or Compute for one entry. Toggle Show Histogram for stills. |
+| Measurements | Hold M and left-drag a rectangle. Hover and click x to delete one, or use Clear Measurements. |
+| Zoom | Wheel or +/−, 1:1 for actual pixels. Right-drag or Ctrl+left-drag to zoom to a rectangle. Esc cancels an active rectangle. Drag to pan. |
+
+### GIF, video and raw YUV
+
+Drag the timeline for a keyframe preview and release for the exact frame. Set playback to 1–120 fps. Use per-entry offsets to align clips. For adjacent frames of one animation, right-click **Duplicate for Frame Compare**. The second entry starts one frame ahead and stops at the last frame. Animated GIF needs FFmpeg or ImageMagick. With neither, only the first frame opens.
+
+For raw YUV enter the actual width and height. Right-click **Edit YUV parameters...** to correct them. Choose a preset below or **Custom...** with an FFmpeg pixel format. Match the encoder’s range, matrix, primaries and transfer to avoid incorrect levels and colors.
+
+- Pixel format: `yuv420p`, `yuv422p`, `yuv444p`, `yuv420p10le`, `yuv422p10le`, `yuv444p10le`, `nv12`, `nv21`, `p010le`.
+- Color range: Limited/TV, Full/PC.
+- Color matrix: BT.601, BT.709, BT.2020 NCL.
+- Color primaries: BT.601, BT.709, BT.2020.
+- Transfer: BT.709/SDR, sRGB, PQ/ST 2084, HLG.
+
+### Settings and reload
+
+**View → Image Loader** switches between OpenCV and ImageMagick when available and reloads the images. HEIF/AVIF always tries FFmpeg first, then ImageMagick and OpenCV. **File → Restart (Reload Media)** restores paths on restart. Save JSON edits first. On a file change choose Reload or Ignore.
+
+`settings.txt` lives in `$XDG_CONFIG_HOME/idiff` (default `~/.config/idiff`), `~/Library/Application Support/idiff` or `%APPDATA%/idiff`. Close the app before editing. Defaults for retained images, video frames per decoder and GPU tiles are `cache.cpu_mib=2048`, `cache.frame_mib=512` and `cache.gpu_tile_mib=512`. Before launch, set `IDIFF_LOG_LEVEL` to choose the console threshold (`trace`, `debug`, `info` by default, `warn`, `error` or `off`). Set `IDIFF_LOG_FILE` to choose the log path. Run `idiff --smoke` to initialize the app and exit immediately.
 
 ### Inspector views
 
@@ -159,10 +207,10 @@ is saved between sessions.
 ### Viewport Tools
 
 - **Ruler** — pixel-coordinate rulers anchored to cell edges
-- **Grid overlay** — configurable columns / rows
+- **Grid overlay** — show or hide the grid on images
 - **Zoom** — fit, 1:1, scroll-wheel, or toolbar buttons
 - **Pan** — click-drag to pan
-- **Save viewport** — export current Split / Overlay / Diff view to PNG or JPEG at full image resolution
+- **Save viewport** — export visible region of Split, Overlay, Diff or Reveal to PNG or JPEG at source scale. Fit first for the whole frame
 
 ![grid](resource/grid.png)
 
@@ -175,20 +223,20 @@ Load a JSON file to batch-compare groups of images (local paths or URLs):
   "groups": [
     {
       "name": "Model A vs B",
-      "images": [
-        { "url": "https://example.com/ground_truth.png", "title": "GT" },
-        { "url": "https://example.com/model_a.png", "title": "Model A" },
-        { "url": "https://example.com/model_b.png", "title": "Model B" }
+      "items": [
+        { "url": "ground_truth.png", "title": "原图" },
+        { "url": "model_a.png", "title": "Model A" },
+        { "url": "model_b.png", "title": "Model B" }
       ]
     }
   ]
 }
 ```
 
-Open via `File > Open Comparison Config...` or drag the JSON into the window. Adjacent groups are prefetched in the background.
+Place the JSON beside the three PNG files. Open via `File > Open Comparison Config...` or drag the JSON into the window. Adjacent groups are prefetched in the background.
 
 Other projects that generate these files should follow
-`docs/comparison-config-format.md`: it defines the canonical shape, the
+[the format guide](docs/comparison-config-format.md): it defines the canonical shape, the
 lenient aliases idiff accepts, and the URL-to-local-file rules that let
 one JSON load from http URLs on one machine and from a local mirror on
 another.
@@ -202,62 +250,7 @@ selection, change views, take screenshots, and read state back through
 the same code paths the GUI uses. `tools/idiff-mcp/` ships a Python
 MCP bridge for MCP-capable agents; it auto-discovers running
 instances, or pin one with `IDIFF_PID=<pid>`. See
-`docs/rpc-design.md` for the wire format and full method reference.
-
-## Build
-
-### GitHub Actions
-
-Run **Build** with a version such as `0.8.1` to test Linux, macOS and
-Windows. Download the `idiff-windows` artifact and extract the enclosed
-ZIP before starting `idiff.exe`. The version is embedded in the executable.
-Windows requires the Visual C++ x64 runtime.
-
-**Release** calls the same build and also packages the macOS app.
-Enter a version and leave **Publish a GitHub Release** unchecked for a
-dry run. Check it to publish the tested archives for the selected commit.
-Pushing a tag such as `v0.8.1` publishes automatically after all jobs pass.
-
-### Prerequisites
-
-- CMake 3.20+
-- C++17 compiler
-- OpenCV 4.x (with imgcodecs and quality module from opencv_contrib)
-- SDL2
-- FFmpeg 8.0+ (optional — video containers, raw YUV, native HEIF/AVIF; see notes below per platform)
-- LibRaw (optional — required for camera RAW formats: .dng, .cr2, .nef, ...)
-- ImageMagick 7+ (optional — preferred loader for ICC profiles and wider format coverage)
-- vcpkg (recommended on Windows)
-
-### macOS
-
-```bash
-brew install opencv libraw sdl2 imagemagick ffmpeg
-cmake -B build -DCMAKE_BUILD_TYPE=Release
-cmake --build build -j$(sysctl -n hw.ncpu)
-```
-
-### Linux (Ubuntu/Debian)
-
-```bash
-sudo apt install libopencv-dev libopencv-contrib-dev libraw-dev libsdl2-dev libmagick++-dev
-cmake -B build -DCMAKE_BUILD_TYPE=Release
-cmake --build build -j$(nproc)
-```
-
-FFmpeg ≥ 8.0 is not in Ubuntu's apt repositories (they ship 6.x), so
-install it from a PPA or build it from source to enable video /
-HEIF/AVIF support; alternatively configure with
-`-DIDIFF_WITH_FFMPEG=OFF` for a video-free build (HEIF/AVIF then
-depends on ImageMagick's libheif delegate).
-
-### Windows (vcpkg)
-
-```cmd
-set VCPKG_ROOT=C:\path\to\vcpkg
-cmake -B build -DCMAKE_TOOLCHAIN_FILE=%VCPKG_ROOT%/scripts/buildsystems/vcpkg.cmake
-cmake --build build --config Release
-```
+[the RPC reference](docs/rpc-design.md) for the wire format and method list. Run MCP from a checkout with the sibling `idiffctl` directory. The 0.8.1 release packages omit that dependency.
 
 ## Usage
 
@@ -272,12 +265,12 @@ cmake --build build --config Release
 ./build/src/app/idiff comparison.json
 ```
 
-### Keyboard Shortcuts
+### Keyboard shortcuts
 
 | Shortcut | Action |
 |---|---|
-| `Ctrl+O` | Open images |
-| `Ctrl+S` | Save viewport |
+| `Ctrl+O` | Open media |
+| `Ctrl+S` | Export the viewport (use File → Save Comparison Config for JSON) |
 | `F5` | Reload all |
 | `0` / `F` | Fit to content |
 | `Ctrl+1`–`Ctrl+9` | Toggle numeric tags |
@@ -285,7 +278,7 @@ cmake --build build --config Release
 | `Space` | Timeline play/pause (with multi-frame media loaded) |
 | `←` / `→` | Step one frame (with multi-frame media loaded) |
 | `[` / `]` | Previous / next group (with a comparison config loaded) |
-| `Esc` | Cancel selection |
+| `Esc` | Cancel an active zoom or measurement rectangle |
 | Double-click | Fit to content |
 
 Mouse: scroll to zoom, drag to pan.
@@ -309,13 +302,55 @@ or `f1`-`f12`. A command that exits with a non-zero status is reported in
 the status bar. Clients can add buttons for the current session with the
 `actions.set` RPC method. Actions are not available on Windows yet.
 
-## Testing
+
+## Build
+
+Clone the [fork](https://github.com/erathaowl/idiff). Run commands from its root. Use CMake 3.20+, a C++17 compiler, SDL2 and OpenCV with imgcodecs and the contrib quality module. Allow network access for FetchContent. Install curl for remote media.
 
 ```bash
-cmake --build build --target idiff_tests
-cd build && ctest --output-on-failure
+git clone https://github.com/erathaowl/idiff.git
+cd idiff
 ```
 
-## License
+### Linux (Debian / Ubuntu)
 
-MIT
+```bash
+sudo apt install build-essential cmake git pkg-config curl libopencv-dev libopencv-contrib-dev libgtk-3-dev libsdl2-dev libraw-dev libmagick++-dev ffmpeg
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DIDIFF_WITH_FFMPEG=OFF
+cmake --build build --parallel
+```
+
+The Linux CI profile disables the FFmpeg libraries. To enable video, install FFmpeg 8+ development packages and set `-DIDIFF_WITH_FFMPEG=ON`. The ffmpeg command generates test fixtures separately.
+
+### macOS
+
+```bash
+brew install cmake pkg-config opencv libraw sdl2 imagemagick ffmpeg
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build --parallel
+open build/src/app/idiff.app
+```
+
+### Windows x64 (PowerShell, MSVC + vcpkg)
+
+```powershell
+$env:VCPKG_ROOT = "C:\vcpkg"
+cmake -S . -B build -A x64 "-DCMAKE_TOOLCHAIN_FILE=$env:VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake"
+cmake --build build --config Release
+.\build\src\app\Release\idiff.exe
+```
+
+Windows requires the Visual C++ x64 runtime. See the [manifest](vcpkg.json) and the [CI recipe](.github/workflows/ci.yml) for the prebuilt dependencies used in releases.
+
+### Options and tests
+
+- `IDIFF_WITH_FFMPEG`, `IDIFF_WITH_LIBRAW`, `IDIFF_WITH_IMAGEMAGICK`: AUTO detects available backends, ON requires them and OFF excludes them. LibRaw reads camera RAW. ImageMagick supplies extended still and ICC support.
+- `IDIFF_BUILD_TESTS=ON` enables Catch2. `ENABLE_SANITIZERS` defaults to ON in Debug and OFF in Release. `IDIFF_VERSION` sets the version at configure time.
+
+```bash
+ctest --test-dir build -C Release --output-on-failure --no-tests=error
+```
+
+[Build](https://github.com/erathaowl/idiff/actions/workflows/ci.yml) tests Linux, macOS and Windows. [Release](https://github.com/erathaowl/idiff/actions/workflows/release.yml) accepts X.Y.Z for a dry run. Checking **Publish a GitHub Release** or pushing a version tag publishes after successful tests. The release includes Windows ZIP and macOS ZIP/DMG.
+
+[Claude Code](CLAUDE.md) · [CodeBuddy](CODEBUDDY.md) · [MIT](LICENSE)

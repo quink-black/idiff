@@ -1,15 +1,28 @@
 # idiff-bridge
 
+[Italiano](README-it.md) · [idiff](../../README.md) · [GitHub](https://github.com/erathaowl/idiff)
+
 Adapts idiff to one external service per adapter. The framework loads a
 comparison config into idiff, tells an adapter which group the window
 shows, and starts the commands behind the buttons in idiff's actions
 panel. idiff stays a general-purpose comparison tool; every
 service-specific decision lives in an adapter.
 
-    idiff-bridge://<adapter>/<action>?<query>   link from a service's page
-    idiff-bridge run <adapter> <action> --param k=v   (links use the same
-                                                      parameter rules)
-    idiff-bridge adapters | doctor <name> | current | advance
+## Run the template
+
+Run in [tools/idiff-bridge](https://github.com/erathaowl/idiff/tree/master/tools/idiff-bridge) with Python 3.11+ on Linux or macOS. Leave [idiffctl](../idiffctl/README.md) beside it for transport. The example uses an adapter named `review`. Replace the sample server with your service.
+
+```bash
+./idiff-bridge new review
+./idiff-bridge adapters
+export IDIFF_BRIDGE_REVIEW_SERVER=https://review.example.org
+./idiff-bridge doctor review
+./idiff-bridge run review open --param batch=b1
+./idiff-bridge current
+./idiff-bridge advance --step 1
+```
+
+Repeat `--param KEY=VALUE` for extra arguments. `./idiff-bridge url 'idiff-bridge://review/open?batch=b1'` invokes the same read-only action. On macOS `install-url-handler` accepts `--app-dir DIR`. [Template](template/README.md) · [Adapter guide](SKILL.md) · [RPC](../../docs/rpc-design.md).
 
 Requires Python 3.11 or newer (adapter.toml is read with `tomllib`).
 The framework only uses the standard library. It runs on macOS and Linux:
@@ -58,11 +71,7 @@ secrets.
 
 idiff resolves a config entry's path against the directory holding the
 config file and up to three parent directories, and downloads only when
-none of them has the file. An absolute path such as `/Volumes/share/a.png`
-therefore resolves in place when one of those directories is `/`. The
-default config location, `/tmp/idiff-bridge-config.json`, is shallow enough
-for that; configs written deeper than three levels would
-fall back to downloading, which copies the images to the local disk.
+none of them has the file. Use relative paths below the JSON directory or HTTP(S) URLs with a local mirror. Missing bare paths fail locally. Use [the format guide](../../docs/comparison-config-format.md) to plan the layout. Saving tags edits the local comparison document. Sending a verdict requires a separate adapter action.
 
 ## macOS link handler
 

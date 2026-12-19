@@ -1,12 +1,14 @@
 # 对比配置 JSON 格式指引
 
+[Italiano](comparison-config-format-it.md) · [idiff](../README.md) · [GitHub](https://github.com/erathaowl/idiff)
+
 本文面向需要在自己的项目里生成 idiff 可加载 JSON 的开发者。它说明
 idiff 接受哪些 JSON 形状、推荐的写法，以及 idiff 如何把 JSON 里的
 URL 落到本地文件——尤其是"同一份 JSON 在有网机器和离线机器上都能
 用"该如何组织目录。
 
-解析实现见 `src/core/comparison_config.cpp`，本地查找与下载见
-`src/core/url_cache.cpp`，两者由 `src/domain/comparison_config_service.cpp`
+解析实现见 [comparison_config.cpp](../src/core/comparison_config.cpp)，本地查找与下载见
+[url_cache.cpp](../src/core/url_cache.cpp)，两者由 [comparison_config_service.cpp](../src/domain/comparison_config_service.cpp)
 串起来。本文描述的是这三处当前的行为。
 
 ## 1. 加载入口
@@ -71,6 +73,12 @@ URL 落到本地文件——尤其是"同一份 JSON 在有网机器和离线机
 任何后缀：同名 `title` 会原样并存，在图列表里分不出来。idiff 只对没
 写 `title` 的项做区分——这类项的标签由文件路径推导，重名时自动补上
 更长的路径前缀。因此生成端必须让一组内的 `title` 互不相同。
+
+### 2.1 标签与保存
+
+每个条目可同时带有多种颜色、编号和文字标签。切换组或排序时，即便两个条目指向同一文件，标签也分别保留。保存前请先打开配置。在退出或切换配置前手动保存。另存成功后，下次保存会写入新文件。保存范围包括所有组，不包含单独打开的其他文件。
+
+原有键名、未知字段和未加标签的字符串路径会保留。带标签的字符串变为含 `url` 和 `tags` 的对象。已有非对象 `tags` 的条目使用 `idiffTags`，旧式网址映射使用 `idiffTagsByKey`。文件会重新排版。JSON-RPC 目前只支持加载与切换组，保存操作请使用界面。[RPC](rpc-design.md)
 
 ## 3. idiff 还接受哪些形状
 
@@ -221,7 +229,7 @@ host。因此图片可以直接写成相对于 JSON 所在目录的位置，不�
   Windows 上会改变目录层级。要引用上层目录里的图片，就把 JSON 放到共同
   的上层目录。
 - 开头的 `./` 会被忽略。
-- 路径按字面处理：`%`、`#`、`?`、`:` 等就是文件名里的普通字符，不做
+- 路径按字面处理：`%`、`#`、`?` 等就是文件名里的普通字符，不做
   百分号解码，不截断查询串或片段，也不做 4.3 的字符替换（`\` 与 `:` 除外，见上一条）。因此文件名
   必须与磁盘上的完全一致。
 - 不含 scheme 的字符串只在本地查找，不会下载。文件不存在时，该图从该组

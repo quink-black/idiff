@@ -1,10 +1,14 @@
 # Changelog
 
+[Italiano](CHANGELOG-it.md) · [idiff](README.md) · [GitHub](https://github.com/erathaowl/idiff)
+
 All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
-## [0.8.1] - 2026-12-19
+- Updated guides and added linked Italian editions.
+
+## [0.8.1](https://github.com/erathaowl/idiff/tree/v0.8.1) - 2026-12-19
 
 ### Added
 
@@ -12,7 +16,7 @@ All notable changes to this project will be documented in this file.
   text tags follow individual items across group switches and JSON reloads.
   Existing configurations and custom metadata remain supported.
 
-## [0.8.0] - 2026-12-19
+## [0.8.0](https://github.com/erathaowl/idiff/tree/v0.8.0) - 2026-12-19
 
 ### Added
 
@@ -20,7 +24,7 @@ All notable changes to this project will be documented in this file.
   Ctrl+9) and text labels. Filter by any combination without changing the
   active comparison. Tags last while the media remains open.
 
-## [0.7.0] - 2026-12-19
+## [0.7.0](https://github.com/erathaowl/idiff/tree/v0.7.0) - 2026-12-19
 
 ### Added
 
@@ -28,7 +32,7 @@ All notable changes to this project will be documented in this file.
   histograms and vertically stacked media previews. Panels can be reordered,
   collapsed and resized without changing the comparison.
 
-## [0.6.0] - 2026-12-19
+## [0.6.0](https://github.com/erathaowl/idiff/tree/v0.6.0) - 2026-12-19
 
 ### Added
 

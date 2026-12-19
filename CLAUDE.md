@@ -1,26 +1,25 @@
 # CLAUDE.md
 
+[Italiano](CLAUDE-it.md) · [idiff](README.md) · [GitHub](https://github.com/erathaowl/idiff)
+
 This file provides guidance to Claude Code (claude.ai/claude) when working with code in this repository.
 
 ## Project Overview
 
-**idiff** is a cross-platform C++17 media comparison tool. It provides split view, A/B overlay, and pixel-level difference heatmap modes with quality metrics (PSNR, SSIM, MSE), plus multi-frame video/timeline support (FFmpeg), channel inspection, pixel inspection, measurement tools, and comparison-group management. It is driven by both the GUI and an external JSON-RPC 2.0 channel ("single-state, multi-channel"), reached by AI agents through the `idiffctl` CLI or the MCP shim. Built with SDL2 + Dear ImGui; OpenCV for image processing, FFmpeg for video/HEIF/AVIF, ImageMagick and LibRaw as optional backends.
+**idiff** is a cross-platform C++17 media comparison tool. It provides split view, A/B overlay, Reveal and pixel-level difference heatmap modes with quality metrics (PSNR, SSIM, MSE), plus multi-frame video/timeline support (FFmpeg), channel inspection, pixel inspection, measurement tools, and comparison-group management. It is driven by both the GUI and an external JSON-RPC 2.0 channel ("single-state, multi-channel"), reached by AI agents through the `idiffctl` CLI or the MCP shim. Built with SDL2 + Dear ImGui; OpenCV for image processing, FFmpeg for video/HEIF/AVIF, ImageMagick and LibRaw as optional backends.
 
 ## Build Commands
 
 ```bash
 # Configure and build (macOS)
 cmake -B build -DCMAKE_BUILD_TYPE=Release
-cmake --build build -j$(sysctl -n hw.ncpu)
-
-# Linux: replace sysctl with nproc
-cmake --build build -j$(nproc)
+cmake --build build --parallel
 
 # Debug build (enables ASAN + UBSAN automatically)
-cmake -B build -DCMAKE_BUILD_TYPE=Debug
-cmake --build build -j$(nproc)
+cmake -B build-debug -DCMAKE_BUILD_TYPE=Debug
+cmake --build build-debug --parallel
 
-# Run the app
+# Run the app on Linux
 ./build/src/app/idiff
 ./build/src/app/idiff image_a.png image_b.png
 ./build/src/app/idiff comparison.json
@@ -38,8 +37,8 @@ cmake --build build -j$(nproc)
 
 ```bash
 # Build and run all tests
-cmake --build build --target idiff_tests
-cd build && ctest --output-on-failure
+cmake --build build --parallel
+ctest --test-dir build --output-on-failure
 
 # Run a single test by name pattern
 ./build/tests/idiff_tests "test case name"
@@ -69,7 +68,7 @@ idiff (exe)   App, AppController, Viewport, ImGui panels, RPC method
               handlers, platform layer
 ```
 
-**AppController** (`src/app/controller.h`) is the central seam between domain services and the ImGui GUI. Tests instantiate it with mock collaborators (`IStatusReporter`, `ITextureUploader`, `IFileDialog`).
+**AppController** (`src/app/controller.h`) is the central seam between domain services and the ImGui GUI. Tests instantiate it with mock collaborators (`IStatusReporter` and `ITextureUploader`).
 
 ### Key Patterns
 
@@ -78,7 +77,7 @@ idiff (exe)   App, AppController, Viewport, ImGui panels, RPC method
 - **MediaSource abstraction**: `ImageFileSource` (stills), `YuvRawSource` (raw YUV), and `VideoFileSource` (video containers, FFmpeg-gated) share a common multi-frame interface.
 - **Lazy diff cache**: `DiffService::mark_dirty()` invalidates; recomputes on `update()`. `LazyLoadCache` (LRU) keeps deselected pixels resident instead of decoding everything at load time.
 - **URL cache**: Downloads via system `curl`, caches to disk, background-prefetches adjacent groups; resolves already-unpacked local files before downloading.
-- **Single-state, multi-channel**: GUI and the JSON-RPC server mutate the same `AppController` state; RPC handlers run on the main thread via `RpcServer::drain()` each frame. Agents use `tools/idiffctl/` (standard-library Python CLI; its `SKILL.md` is the agent skill) as the primary channel; `tools/idiff-mcp/` is an MCP shim kept in step with the RPC methods for MCP-only hosts. Read `docs/rpc-design.md` before touching `src/app/rpc/`, `src/app/app_rpc_methods.cpp`, `src/app/rpc_params.*`, `src/app/rpc_queries.*`, `tools/idiffctl/` or `tools/idiff-mcp/`; section 4 is the method reference, section 5 the MCP tool surface, and section 6 the agent channels.
+- **Single-state, multi-channel**: GUI and the JSON-RPC server mutate the same `AppController` state; RPC handlers run on the main thread via `RpcServer::drain()` each frame. Agents use `tools/idiffctl/` (standard-library Python CLI; its `SKILL.md` is the agent skill) as the primary channel; `tools/idiff-mcp/` is an MCP shim kept in step with the RPC methods for MCP-only hosts. Read [docs/rpc-design.md](docs/rpc-design.md) before touching `src/app/rpc/`, `src/app/app_rpc_methods.cpp`, `src/app/rpc_params.*`, `src/app/rpc_queries.*`, `tools/idiffctl/` or `tools/idiff-mcp/`; section 4 is the method reference, section 5 the MCP tool surface, and section 6 the client integration notes.
 
 ## Code Conventions
 
@@ -93,18 +92,28 @@ idiff (exe)   App, AppController, Viewport, ImGui panels, RPC method
 ## Platform Notes
 
 - **macOS**: Objective-C++ at `src/app/platform/platform_macos.mm`. Build deps via Homebrew (`brew install opencv libraw sdl2 imagemagick ffmpeg`).
-- **Linux**: `src/app/platform/platform_posix.cpp`. Deps via apt; note Ubuntu apt ships FFmpeg 6.x, so video support needs a newer FFmpeg (PPA/source) or `IDIFF_WITH_FFMPEG=OFF`.
+- **Linux**: `src/app/platform/platform_posix.cpp`. Use FFmpeg 8+ development libraries for video or `-DIDIFF_WITH_FFMPEG=OFF` for the Linux CI profile.
 - **Windows**: `src/app/platform/platform_win32.cpp`. Deps via vcpkg with prebuilt packages from GitHub Releases. The vcpkg manifest includes FFmpeg but not ImageMagick (ImageMagick effectively OFF; OpenCV imgcodecs is the loader). RPC uses named pipes (`\\.\pipe\idiff-<pid>`).
 
 ## Related Documentation
 
 - `CODEBUDDY.md` — detailed architecture reference, data flow, and build guide
-- `docs/rpc-design.md` — RPC paradigm, threading model, method reference, agent channels (idiffctl, MCP), roadmap (read before touching `src/app/rpc/`)
+- [docs/rpc-design.md](docs/rpc-design.md) — RPC paradigm, threading model, method reference, agent channels (idiffctl, MCP), client integration (read before touching `src/app/rpc/`)
 - `tools/idiffctl/README.md` — idiffctl usage, exit statuses, and agent skill installation
-- `CHANGELOG.md` — release history
+- [CHANGELOG.md](CHANGELOG.md) covers release history
 
 ## Known Technical Debt
 
 - `test_logging_integration.cpp` disabled (linking issue with `ImageLibrary::upload`)
 - Domain layer links SDL2 because `ImageEntry` stores `SDL_Texture*`
 - Some app-layer sources compiled directly into test executable instead of a library target
+
+
+## Fork maintenance · 0.8.1
+
+[Build](https://github.com/erathaowl/idiff/actions/workflows/ci.yml) · [Release](https://github.com/erathaowl/idiff/actions/workflows/release.yml) · [JSON](docs/comparison-config-format.md) · [RPC](docs/rpc-design.md) · [CLI](tools/idiffctl/README.md) · [Bridge](tools/idiff-bridge/README.md) · [MCP](tools/idiff-mcp/README.md) · [Changelog](CHANGELOG.md)
+
+- [AppController](src/app/controller.cpp) owns selection changes, Pairwise and numeric tags. [Media List](src/app/ui/image_list.cpp) uses an OR filter without renumbering entries. Keep pinned references stable when changing candidates.
+- [ComparisonConfigService](src/domain/comparison_config_service.cpp) retains group edits. The [JSON writer](src/core/comparison_config.cpp) patches the original structure using the group pointer and item position. Test aliases, skipped items, repeated URLs, removal, Save As failure and unknown metadata.
+- [Inspector](src/app/ui/inspector.cpp) shares layout between Histograms and Stacked Images. Check stills, video and candidate replacement. [Viewport](src/app/ui/viewport_panel.cpp) and [export](src/app/screenshot_composer.cpp) cover Split, Overlay, Diff and Reveal.
+- Keep GUI-only operations separate from documented RPC methods. The MCP server imports the client from its sibling `tools/idiffctl` directory. For packaging check both paths.

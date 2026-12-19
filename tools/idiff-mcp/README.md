@@ -1,9 +1,11 @@
 # idiff-mcp
 
+[Italiano](README-it.md) · [idiff](../../README.md) · [GitHub](https://github.com/erathaowl/idiff)
+
 MCP server bridging the [idiff](../../) GUI to AI agents.
 
 idiff hosts a JSON-RPC 2.0 server inside every running window, on
-`/tmp/idiff-<pid>.sock`. This MCP server discovers those sockets,
+`/tmp/idiff-<pid>.sock` (POSIX) or `\\.\pipe\idiff-<pid>` (Windows). This MCP server discovers those sockets,
 picks the right one, and exposes idiff's RPC methods as MCP tools so
 an agent (Codebuddy / Claude Desktop / Cursor / ...) can drive idiff
 from a conversation.
@@ -15,15 +17,25 @@ environment, or tool schemas held in the agent's context. This MCP
 server is kept for hosts that only speak MCP; it gains a tool whenever
 idiff gains an RPC method, and nothing beyond that.
 
-## Setup
+## Setup from the fork
+
+Use a complete [checkout](https://github.com/erathaowl/idiff/tree/master/tools). The 0.8.1 release packages copy `idiff-mcp` without its sibling [idiff_client.py](../idiffctl/idiff_client.py). If you see `ModuleNotFoundError: idiff_client`, run setup in the checkout and point your host at that script. Keep the two directories side by side.
+
+### macOS / Linux
 
 ```bash
 cd tools/idiff-mcp
 bash setup.sh
 ```
 
-The script provisions a local `.venv/`, installs `mcp` 1.x, and
-prints a snippet you can paste into `~/.codebuddy/mcp.json`.
+### Windows
+
+```powershell
+Set-Location tools/idiff-mcp
+.\setup.ps1
+```
+
+The scripts create `.venv`, install [mcp 1.x](requirements.txt) and print a JSON snippet. Copy the absolute interpreter and script paths into your host’s stdio configuration. Start idiff, restart the host and try `list_instances` then `get_state`.
 
 ## Discovery model
 
@@ -51,11 +63,13 @@ Tools that act on one entry take its `index` or, preferably, its `path`.
 | `list_instances` | Enumerate every live idiff window |
 | `get_state` | Snapshot identity + entries + selection + view mode |
 | `load_images` | Open files in idiff (same code path as File > Open) |
+| `duplicate_image` | Compare another frame of one source using `frame_offset` |
+| `set_reveal` | Tune radius, gain, smoothing, normalization, channel and palette |
 | `set_reference` | Pin one entry as the comparison "A" side |
-| `remove_image` | Delete an entry from the library |
+| `remove_image` | Unload an entry from the library |
 | `set_selection` | Replace the selection wholesale |
 | `select_group` / `select_range` | Select an entry's group / an index range |
-| `set_view_mode` | Switch split / overlay / difference (+ optional slider) |
+| `set_view_mode` | Switch split / overlay / difference / reveal (+ optional overlay slider) |
 | `set_group_mode` | Group the image list by name, by folder, or not at all |
 | `set_zoom_pan` / `set_channel_view` | Viewport zoom, pan and channel |
 | `metrics_compare` | PSNR / SSIM / MSE of entries against the reference |
@@ -88,3 +102,6 @@ multi-instance prompt and refuses to fall back to any other window.
 - Tools open a fresh socket per call (cheap on a Unix domain socket).
   This makes the server stateless and survives the user closing /
   reopening idiff between calls.
+
+
+[Parameters and results](../../docs/rpc-design.md). Use the GUI for saving comparison JSON and editing tags.
