@@ -163,7 +163,7 @@ instances, or pin one with `IDIFF_PID=<pid>`. See
 
 ### GitHub Actions
 
-Run **Build** with a version such as `0.6.0` to test Linux, macOS and
+Run **Build** with a version such as `0.7.0` to test Linux, macOS and
 Windows. Download the `idiff-windows` artifact and extract the enclosed
 ZIP before starting `idiff.exe`. The version is embedded in the executable.
 Windows requires the Visual C++ x64 runtime.
@@ -171,7 +171,7 @@ Windows requires the Visual C++ x64 runtime.
 **Release** calls the same build and also packages the macOS app.
 Enter a version and leave **Publish a GitHub Release** unchecked for a
 dry run. Check it to publish the tested archives for the selected commit.
-Pushing a tag such as `v0.6.0` publishes automatically after all jobs pass.
+Pushing a tag such as `v0.7.0` publishes automatically after all jobs pass.
 
 ### Prerequisites
 
