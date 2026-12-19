@@ -598,11 +598,10 @@ void App::register_rpc_methods() {
             // a bare replace() does not.
             if (selection_->replace(std::move(new_sel))) {
                 diff_service_->mark_dirty();
-                controller_->on_selection_changed();
-                // Re-apply any per-comparison reference recorded for
-                // the now-active comparison, matching select_group /
-                // click_in_group which both call this after a switch.
+                // Resolve the group's reference before pairwise mode
+                // trims a bulk selection to two entries.
                 controller_->apply_comparison_reference();
+                controller_->on_selection_changed();
             }
             return json::object();
         });

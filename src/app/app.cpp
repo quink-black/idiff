@@ -270,7 +270,8 @@ void App::apply_group_mode() {
     sort_entries_by_name();
     // When entering a grouped mode, collapse the selection to the first
     // group so the initial view stays consistent, matching load time.
-    if (state_->group_mode != GroupMode::None && !selection_->empty()) {
+    if (!controller_->pairwise_mode() && state_->group_mode != GroupMode::None &&
+        !selection_->empty()) {
         controller_->select_group(0);
     }
     save_settings();
@@ -542,6 +543,7 @@ bool App::init(SDL_Window* window, SDL_Renderer* renderer) {
     // above can be pushed into it.  Doing this before construction
     // would dereference a null unique_ptr.
     controller_->set_group_mode(state_->group_mode);
+    controller_->set_pairwise_mode(state_->settings.pairwise_mode);
     library_ = &controller_->library();
     selection_ = &controller_->selection();
     timeline_ = &controller_->timeline();
@@ -1397,6 +1399,7 @@ void App::save_settings() {
     s.show_image_list = state_->show_image_list;
     s.show_inspector = state_->show_inspector;
     s.group_mode = state_->group_mode;
+    s.pairwise_mode = controller_->pairwise_mode();
 
     // Viewport display options.
     s.upscale_method = static_cast<int>(state_->upscale_method);
@@ -1739,7 +1742,11 @@ void App::render_image_list() {
     ImageListInputs in;
     in.entries = &entries_view();
     in.selection = selection_;
-    in.diff_service = diff_service_;
+    in.pairwise_mode = controller_->pairwise_mode();
+    in.on_pairwise_mode_changed = [this](bool enabled) {
+        controller_->set_pairwise_mode(enabled);
+        save_settings();
+    };
     in.comparison_config = comparison_config_;
     in.actions = &controller_->actions().buttons();
     in.on_run_action = [this](int i) {
@@ -1839,7 +1846,7 @@ void App::render_image_list() {
                 entries_view()[s].texture_dirty = true;
         }
     };
-    in.on_click_in_group = [this](int idx) {
+    in.on_click_entry = [this](int idx) {
         controller_->click_in_group(idx);
         for (int s : selection_->indices()) {
             if (s >= 0 && s < static_cast<int>(entries_view().size()))

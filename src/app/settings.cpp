@@ -192,6 +192,8 @@ AppSettings AppSettings::load(const std::string& path) {
             s.show_image_list = parse_bool(val, s.show_image_list);
         } else if (key == "panel.show_inspector") {
             s.show_inspector = parse_bool(val, s.show_inspector);
+        } else if (key == "panel.pairwise_mode") {
+            s.pairwise_mode = parse_bool(val, s.pairwise_mode);
         } else if (key == "panel.group_mode") {
             if (val == "none") {
                 s.group_mode = GroupMode::None;
@@ -294,6 +296,7 @@ bool AppSettings::save(const std::string& path) const {
     out << "inspector.panel="      << inspector_panel << "\n";
     out << "panel.show_image_list=" << (show_image_list ? "true" : "false") << "\n";
     out << "panel.show_inspector="  << (show_inspector  ? "true" : "false") << "\n";
+    out << "panel.pairwise_mode=" << (pairwise_mode ? "true" : "false") << "\n";
     out << "panel.group_mode=";
     switch (group_mode) {
         case GroupMode::None:    out << "none";     break;

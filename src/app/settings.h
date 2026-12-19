@@ -62,6 +62,8 @@ struct AppSettings {
     bool show_image_list = true;
     bool show_inspector = true;
 
+    bool pairwise_mode = false;
+
     // Image grouping mode.  ByName groups entries sharing the same
     // filename stem; ByFolder groups entries in the same parent
     // directory; None disables grouping entirely.

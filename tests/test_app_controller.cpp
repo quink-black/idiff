@@ -21,6 +21,7 @@
 #include "app/controller.h"
 #include "app/io/texture_uploader.h"
 #include "app/status_reporter.h"
+#include "app/settings.h"
 #include "app/app.h"
 #include "domain/comparison_config_service.h"
 #include "domain/diff_service.h"
@@ -1617,4 +1618,169 @@ TEST_CASE("AppController re-sorts by folder when mode changes at runtime",
     REQUIRE(dirA_idx >= 0);
     auto group = controller.group_indices(dirA_idx);
     REQUIRE(group.size() == 2);
+}
+
+TEST_CASE("Pairwise clicks keep a fixed reference", "[controller][pairwise]") {
+    CountingUploader uploader;
+    RecordingStatusReporter reporter;
+    idiff::AppController controller(uploader, reporter);
+    for (const char* name : {"a.png", "b.png", "c.png", "d.png"}) {
+        controller.library().add(make_entry(name, name));
+    }
+    auto& selection = controller.selection();
+    auto check_pair = [&](int expected, int candidate) {
+        int ref = -1;
+        controller.get_ref_index(ref);
+        REQUIRE(ref == expected);
+        REQUIRE(selection.has_explicit_reference());
+        REQUIRE(selection.indices() == std::set<int>{expected, candidate});
+    };
+
+    SECTION("flat mode keeps multi-selection until enabled and resumes on disable") {
+        controller.set_group_mode(idiff::GroupMode::None);
+        REQUIRE_FALSE(controller.pairwise_mode());
+        for (int i = 0; i < 4; ++i) controller.click_in_group(i);
+        REQUIRE(selection.size() == 4);
+        controller.mark_as_reference(2);
+        controller.set_pairwise_mode(true);
+        check_pair(2, 0);
+        controller.click_in_group(1);
+        check_pair(2, 1);
+        controller.set_pairwise_mode(false);
+        check_pair(2, 1);
+        controller.click_in_group(3);
+        REQUIRE(selection.indices() == std::set<int>{1, 2, 3});
+    }
+
+    SECTION("loading another image preserves the pair through sorting") {
+        controller.set_group_mode(idiff::GroupMode::None);
+        controller.set_pairwise_mode(true);
+        controller.click_in_group(3);
+        controller.click_in_group(1);
+        controller.load_images({write_tmp_png("pairwise_append", "0.png")});
+        check_pair(4, 2);
+        REQUIRE(controller.library().all()[4].filename == "d.png");
+    }
+
+    SECTION("automatic reference is pinned before a lower index is clicked") {
+        selection.replace({1, 2, 3});
+        REQUIRE_FALSE(selection.has_explicit_reference());
+        controller.set_pairwise_mode(true);
+        check_pair(1, 2);
+        controller.click_in_group(0);
+        check_pair(1, 0);
+    }
+
+    SECTION("labels, checkboxes and range endpoints use one candidate") {
+        controller.set_pairwise_mode(true);
+        REQUIRE(selection.empty());
+        controller.click_in_group(0);
+        check_pair(0, 0);
+        for (int i : {1, 2, 2, 3, 0}) {
+            controller.click_in_group(i);
+            check_pair(0, i);
+        }
+        REQUIRE(controller.select_range(0, 3));
+        check_pair(0, 3);
+        REQUIRE_FALSE(controller.select_range(1, 3));
+        selection.replace({0, 1, 2, 3});
+        controller.on_selection_changed();
+        check_pair(0, 1);
+    }
+
+    SECTION("marking swaps roles or replaces the reference only") {
+        controller.set_pairwise_mode(true);
+        controller.click_in_group(3);
+        controller.click_in_group(1);
+        controller.mark_as_reference(1);
+        check_pair(1, 3);
+        controller.mark_as_reference(2);
+        check_pair(2, 3);
+        controller.click_in_group(2);
+        controller.mark_as_reference(0);
+        check_pair(0, 0);
+    }
+
+    SECTION("removal remaps the reference or pins the surviving candidate") {
+        controller.set_pairwise_mode(true);
+        controller.click_in_group(2);
+        controller.click_in_group(0);
+        controller.remove_entry(0);
+        check_pair(1, 1);
+        controller.click_in_group(2);
+        controller.remove_entry(1);
+        check_pair(1, 1);
+        REQUIRE(controller.library().all()[1].filename == "d.png");
+        controller.remove_entry(1);
+        REQUIRE(selection.empty());
+        controller.click_in_group(0);
+        check_pair(0, 0);
+    }
+}
+
+TEST_CASE("Pairwise group selection restores references before trimming",
+          "[controller][pairwise]") {
+    CountingUploader uploader;
+    RecordingStatusReporter reporter;
+    idiff::AppController controller(uploader, reporter);
+    for (const char* dir : {"/one/", "/two/"}) {
+        for (const char* name : {"a.png", "b.png", "c.png"}) {
+            controller.library().add(make_entry(std::string(dir) + name, name));
+        }
+    }
+    controller.set_group_mode(idiff::GroupMode::ByFolder);
+    controller.set_pairwise_mode(true);
+    controller.select_group(0);
+    controller.mark_as_reference(2);
+    controller.select_group(3);
+    controller.mark_as_reference(5);
+    for (int index : {0, 3}) {
+        REQUIRE(controller.select_group(index));
+        int ref = -1;
+        controller.get_ref_index(ref);
+        REQUIRE(ref == index + 2);
+        REQUIRE(controller.selection().indices() == std::set<int>{index, ref});
+    }
+}
+
+TEST_CASE("Pairwise comparison configs remember each group's reference",
+          "[controller][pairwise]") {
+    CountingUploader uploader;
+    RecordingStatusReporter reporter;
+    idiff::AppController controller(uploader, reporter);
+    controller.set_loader_backend(idiff::LoaderBackend::OpenCV);
+    controller.set_pairwise_mode(true);
+    auto sc = stage_comparison_config("pairwise",
+        {{{"a1.png", "one"}, {"a2.png", "two"}, {"a3.png", "原图"}},
+         {{"b1.png", "three"}, {"b2.png", "four"}}});
+    auto& svc = controller.comparison_config();
+    svc.set_cache_root_override(sc.dir);
+    REQUIRE(svc.load(sc.json.string()).ok);
+    stage_cache_files(svc, sc);
+
+    controller.switch_to_comparison_group(0);
+    int ref = -1;
+    controller.get_ref_index(ref);
+    REQUIRE(ref == 2);
+    controller.click_in_group(1);
+    REQUIRE(controller.selection().indices() == std::set<int>{1, 2});
+    controller.mark_as_reference(1);
+    controller.switch_to_comparison_group(1);
+    controller.get_ref_index(ref);
+    REQUIRE(ref == 0);
+    REQUIRE(controller.selection().has_explicit_reference());
+    controller.switch_to_comparison_group(0);
+    controller.get_ref_index(ref);
+    REQUIRE(ref == 1);
+    REQUIRE(controller.selection().size() == 2);
+}
+
+TEST_CASE("Pairwise preference round-trips through settings", "[settings][pairwise]") {
+    auto path = std::filesystem::temp_directory_path() / "idiff_pairwise_settings.txt";
+    idiff::AppSettings settings;
+    REQUIRE_FALSE(settings.pairwise_mode);
+    settings.pairwise_mode = true;
+    REQUIRE(settings.save(path.string()));
+    REQUIRE(idiff::AppSettings::load(path.string()).pairwise_mode);
+    std::filesystem::remove(path);
 }

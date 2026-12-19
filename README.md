@@ -12,13 +12,32 @@ Cross-platform media (image + video) comparison tool.
 - **Overlay** — slider with drag handle that wipes between the reference image and any other selected image
 - **Difference** — pixel-level heatmap of the reference vs every other selected image, with adjustable amplification and color scheme (Inferno / Viridis / Magma / Turbo / Coolwarm)
 
-The **reference image** (smallest selected index, tagged `[Ref]` in the
-image list) feeds Overlay and Difference. Right-click any row and
-choose **Mark as Reference** to promote it to the top of the list.
+The **reference image**, tagged `[Ref]` in the media list, feeds Overlay
+and Difference. By default, the first selected row is the reference.
+Right-click any row and choose **Mark as Reference** to pin it without
+reordering the list.
+
 The image-list header offers a grouping combo (**No Grouping** /
 **Group by Name** / **Group by Folder**): group by filename stem so
 same-named files across directories compare as a unit, or by parent
 directory for same-folder batches.
+
+### Pairwise mode
+
+Right-click an image, choose **Mark as Reference**, then enable
+**Pairwise mode** above the media list. Click another image's label or
+checkbox to compare it with the reference. Each click replaces the
+previous candidate, even across filename or folder groups. Clicking the
+same candidate keeps it selected. Click the reference to show it alone.
+
+If you enable the mode without marking a reference, idiff pins the current
+`[Ref]` or the first image you click. Only the first other selected image
+is kept. Marking the candidate as the reference swaps the two roles.
+Use **Select Group** or the comparison config selector to switch groups
+and recall their saved references.
+
+Pairwise mode is off by default. Turning it off keeps the current selection
+and restores multi-selection. idiff remembers the setting between sessions.
 
 ![overlay](resource/overlay.png)
 

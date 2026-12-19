@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [Unreleased]
+
+### Added
+
+- **Pairwise mode** keeps a fixed reference while each click in the
+  media list replaces the candidate. The preference persists across sessions.
+
 ## [0.5.0] - 2026-12-05
 
 ### Added
