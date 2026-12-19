@@ -10,25 +10,14 @@
 namespace idiff {
 
 class ComparisonConfigService;
-class DiffService;
 class SelectionModel;
 struct ImageEntry;
 
 // Inputs to render_image_list.  Pointers are non-owning views; the
 // host owns lifetime and must keep them alive across the call.
-//
-// Mutable fields (entries, selection, diff_service, show_image_list)
-// are written by the renderer in response to user input:
-//   * selection toggles flip the corresponding bit
-//   * selection toggles also mark every selected entry's texture
-//     dirty so the upscale-on-selection logic re-uploads it
-//   * diff_service is marked dirty whenever the selection changes
-//   * show_image_list is flipped when the user closes the panel via
-//     the window's [x] button
 struct ImageListInputs {
     std::vector<ImageEntry>* entries;
-    SelectionModel* selection;
-    DiffService* diff_service;
+    const SelectionModel* selection;
     const ComparisonConfigService* comparison_config;
 
     // Buttons drawn above the list; null or empty hides the section.
@@ -43,6 +32,8 @@ struct ImageListInputs {
     // same parent directory; None disables grouping.  The combo
     // dropdown in the panel writes through this pointer.
     GroupMode* group_mode_ptr = nullptr;
+    bool pairwise_mode = false;
+    std::function<void(bool)> on_pairwise_mode_changed;
 
     // Current "anchor" for Shift+click range selection.  -1 means no
     // anchor.  Owned by App::State; the renderer updates it on click.
@@ -68,12 +59,7 @@ struct ImageListInputs {
     std::function<void()> on_select_all;
     std::function<void(int entry_idx)> on_select_only_this;
     std::function<void(int entry_idx)> on_select_group;
-    // Group-aware Selectable click handler.  When set, the renderer
-    // calls this for plain clicks in group-by-name mode instead of
-    // mutating the selection itself: clicking an entry of a foreign
-    // group switches and selects the whole new group; clicking an
-    // entry of the active group toggles just that single entry.
-    std::function<void(int entry_idx)> on_click_in_group;
+    std::function<void(int entry_idx)> on_click_entry;
     std::function<void()> on_invert_selection;
     std::function<void()> on_unselect_all;
     std::function<void(int from, int to)> on_select_range;

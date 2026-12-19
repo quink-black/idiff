@@ -81,6 +81,9 @@ public:
     // case-insensitive filename sort.
     void sort_entries_by_name();
 
+    bool pairwise_mode() const noexcept { return pairwise_mode_; }
+    void set_pairwise_mode(bool enabled);
+
     // Current grouping mode.  Drives the sort strategy, the
     // group_indices() key, and the comparison_key_of() namespace.
     GroupMode group_mode() const noexcept { return group_mode_; }
@@ -108,8 +111,8 @@ public:
         Toggled,   // The single clicked entry was added / removed.
     };
 
-    // Group-aware click handler used by the Image-List panel when
-    // "Group by Name" is on.
+    // Pairwise clicks keep the reference across visual groups. Flat
+    // clicks toggle one entry. Otherwise the grouping rules are:
     //
     //   * If the current selection is empty, or contains any entry
     //     outside `index`'s group, the selection is replaced with
@@ -390,6 +393,7 @@ private:
 
     // Current grouping mode (ByName / ByFolder / None).  Drives sort
     // strategy, group key extraction, and comparison key namespace.
+    bool pairwise_mode_ = false;
     GroupMode group_mode_ = GroupMode::ByName;
 
     // Per-comparison reference map.  Keys are comparison keys (see

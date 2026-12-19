@@ -3,7 +3,6 @@
 #include "app/app.h"             // ImageEntry
 #include "core/media_source.h"   // MediaSource::frame_count()
 #include "domain/comparison_config_service.h"
-#include "domain/diff_service.h"
 #include "domain/group_key.h"
 #include "domain/selection_model.h"
 
@@ -18,7 +17,7 @@ namespace idiff {
 void render_image_list(const ImageListInputs& in) {
     auto& entries = *in.entries;
     auto& selection = *in.selection;
-    auto& diff_service = *in.diff_service;
+    bool pairwise = in.pairwise_mode;
 
     // Track whether the panel close button was clicked so we can
     // persist the change.
@@ -69,6 +68,11 @@ void render_image_list(const ImageListInputs& in) {
             ImGui::EndCombo();
         }
     }
+
+    if (ImGui::Checkbox("Pairwise mode", &pairwise) && in.on_pairwise_mode_changed) {
+        in.on_pairwise_mode_changed(pairwise);
+    }
+    ImGui::SetItemTooltip("Keep the reference image selected and compare it against one candidate at a time.");
 
     // Group selector, only shown when a comparison-config is active.
     // Switching the combo triggers an on-demand download + load of the
@@ -158,11 +162,10 @@ void render_image_list(const ImageListInputs& in) {
         }
     }
 
-    if (selection.size() >= 2) {
+    if (!pairwise && selection.size() >= 2) {
         ImGui::SameLine();
         if (ImGui::SmallButton("Clear")) {
-            selection.clear();
-            diff_service.mark_dirty();
+            if (in.on_unselect_all) in.on_unselect_all();
         }
     }
 
@@ -182,8 +185,6 @@ void render_image_list(const ImageListInputs& in) {
 
     float list_height = ImGui::GetContentRegionAvail().y;
     if (ImGui::BeginChild("##image_list_child", ImVec2(0, list_height), false)) {
-        // The smallest selected index is the reference image used by
-        // overlay / diff; every other selected entry is a partner.
         int ref_idx = -1;
         if (in.get_ref_index) in.get_ref_index(ref_idx);
 
@@ -253,37 +254,8 @@ void render_image_list(const ImageListInputs& in) {
             }
 
             bool checked = is_sel;
-            if (ImGui::Checkbox("##sel", &checked)) {
-                if (in.group_mode_ptr &&
-                    *in.group_mode_ptr != GroupMode::None &&
-                    in.on_click_in_group) {
-                    // Group mode: route the checkbox through the same
-                    // group-aware policy as a Selectable click.  The
-                    // user thinks of the whole row -- checkbox plus
-                    // label -- as a single "click this image" gesture,
-                    // so a click on a foreign group's checkbox must
-                    // switch and select the new group, and a click
-                    // inside the active group must toggle just this
-                    // entry.  Letting the checkbox stay a plain
-                    // single-entry toggle leaves selected entries
-                    // scattered across multiple visual groups, which
-                    // is exactly the bug users hit when ticking a
-                    // second group's checkbox.
-                    in.on_click_in_group(i);
-                } else {
-                    if (checked) {
-                        selection.insert(i);
-                    } else {
-                        selection.erase(i);
-                    }
-                }
-                // Selection change affects upscale targets for all selected images
-                for (int s : selection.indices()) {
-                    if (s >= 0 && s < static_cast<int>(entries.size())) {
-                        entries[s].texture_dirty = true;
-                    }
-                }
-                diff_service.mark_dirty();
+            if (ImGui::Checkbox("##sel", &checked) && in.on_click_entry) {
+                in.on_click_entry(i);
             }
 
             ImGui::SameLine();
@@ -317,30 +289,9 @@ void render_image_list(const ImageListInputs& in) {
                     *in.last_clicked_index != i &&
                     in.on_select_range) {
                     in.on_select_range(*in.last_clicked_index, i);
-                } else if (in.group_mode_ptr &&
-                           *in.group_mode_ptr != GroupMode::None &&
-                           in.on_click_in_group) {
-                    // Group mode: defer the same-group / cross-group
-                    // decision to the controller so the policy stays
-                    // testable.  The controller handles diff dirty;
-                    // we still need to refresh textures because the
-                    // selection set may have grown.
-                    in.on_click_in_group(i);
-                    for (int s : selection.indices()) {
-                        if (s >= 0 && s < static_cast<int>(entries.size()))
-                            entries[s].texture_dirty = true;
-                    }
-                    if (in.last_clicked_index)
-                        *in.last_clicked_index = i;
-                } else {
-                    selection.toggle(i);
-                    for (int s : selection.indices()) {
-                        if (s >= 0 && s < static_cast<int>(entries.size()))
-                            entries[s].texture_dirty = true;
-                    }
-                    diff_service.mark_dirty();
-                    if (in.last_clicked_index)
-                        *in.last_clicked_index = i;
+                } else if (in.on_click_entry) {
+                    in.on_click_entry(i);
+                    if (in.last_clicked_index) *in.last_clicked_index = i;
                 }
             }
 
@@ -375,12 +326,12 @@ void render_image_list(const ImageListInputs& in) {
                     ImGui::Separator();
                 }
                 // Selection operations
-                if (!entries.empty()) {
+                if (!pairwise && !entries.empty()) {
                     if (ImGui::MenuItem("Select All")) {
                         if (in.on_select_all) in.on_select_all();
                     }
                 }
-                if (ImGui::MenuItem("Select Only This")) {
+                if (!pairwise && ImGui::MenuItem("Select Only This")) {
                     if (in.on_select_only_this) in.on_select_only_this(i);
                 }
                 if (in.group_mode_ptr &&
@@ -390,28 +341,27 @@ void render_image_list(const ImageListInputs& in) {
                         in.on_select_group(i);
                     }
                 }
-                bool already_ref = (i == ref_idx);
+                bool already_ref = (i == ref_idx && selection.has_explicit_reference());
                 if (ImGui::MenuItem("Mark as Reference", nullptr, false,
                                     !already_ref)) {
                     if (in.on_mark_as_reference) in.on_mark_as_reference(i);
                 }
                 if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
                     ImGui::SetTooltip(
-                        "Move this media to the top of the list and use\n"
-                        "it as the reference for overlay / diff.");
+                        "Use this media as the reference for overlay / diff.");
                 }
-                if (!entries.empty() && selection.size() < entries.size()) {
+                if (!pairwise && !entries.empty() && selection.size() < entries.size()) {
                     if (ImGui::MenuItem("Invert Selection")) {
                         if (in.on_invert_selection) in.on_invert_selection();
                     }
                 }
-                if (!selection.empty()) {
+                if (!pairwise && !selection.empty()) {
                     if (ImGui::MenuItem("Unselect All")) {
                         if (in.on_unselect_all) in.on_unselect_all();
                     }
                 }
-                if (in.on_duplicate_for_frame_compare && entry.source &&
-                    entry.source->frame_count() > 1) {
+                if ((!pairwise || i == ref_idx) && in.on_duplicate_for_frame_compare &&
+                    entry.source && entry.source->frame_count() > 1) {
                     if (ImGui::MenuItem("Duplicate for Frame Compare")) {
                         pending_duplicate_index = i;
                     }
