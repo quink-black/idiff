@@ -19,6 +19,11 @@ void render_toolbar(const ToolbarInputs& in) {
         if (ImGui::MenuItem("Open Comparison Config...")) {
             if (in.on_open_comparison_config) in.on_open_comparison_config();
         }
+        const bool has_config = static_cast<bool>(in.on_save_comparison_config);
+        if (ImGui::MenuItem("Save Comparison Config", nullptr, false, has_config))
+            in.on_save_comparison_config(false);
+        if (ImGui::MenuItem("Save Comparison Config As...", nullptr, false, has_config))
+            in.on_save_comparison_config(true);
         if (ImGui::MenuItem("Save Viewport As...", "Ctrl+S",
                              false,
                              in.any_entries_loaded)) {

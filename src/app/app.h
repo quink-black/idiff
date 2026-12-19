@@ -132,6 +132,7 @@ struct ImageEntry {
     std::vector<Measurement> measurements;
     int next_measurement_id = 1;
     ImageTags tags;
+    int config_item = -1; // Index in the active group, independent of display order.
 };
 
 // One heatmap comparing A to a specific partner entry.  The partner index
@@ -227,6 +228,7 @@ private:
     // into load_images().  Decoupling "fetch" from "decode" keeps memory
     // bounded to whatever the current group needs.
     void open_comparison_config_dialog();
+    void save_comparison_config(bool save_as);
     // Parse a comparison-config JSON file from disk and take it over as
     // the current session (tearing down any previously-loaded images
     // and previous config first).  Shared by the dedicated "Open

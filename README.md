@@ -35,7 +35,37 @@ candidate when present. Plain digits still switch channels.
 Choose **Filter tags** to show files matching **any** checked tag. **Reset**
 shows all files. Filtering leaves the comparison and selection intact, so
 **Remove Selected** also affects hidden selections. Tags survive sorting and
-reloads until you remove the file or close idiff. Source files are unchanged.
+reloads. For media opened directly, tags last until the file is removed or
+idiff closes. Source images are unchanged.
+
+#### Saving comparison tags
+
+After **File > Open Comparison Config**, tags stay with each item as you
+switch groups. **File > Save Comparison Config** writes all groups to the
+open JSON file. **Save Comparison Config As...** writes a copy and makes
+it the destination for subsequent saves. Save before closing or opening
+another configuration. Files added outside the configuration are excluded.
+
+The optional `tags` object accepts any combination of the following fields.
+
+```json
+{
+  "url": "images/photo.png",
+  "title": "Original",
+  "tags": {
+    "colors": ["rose", "blue"],
+    "numbers": [1, 3],
+    "labels": ["approved", "favorite"]
+  }
+}
+```
+
+Colors are `rose`, `ochre`, `teal`, `blue` and `violet`. Numbers range from
+1 through 9. Existing group and item keys and custom metadata are retained.
+A plain string becomes a URL object only when tagged. Legacy URL maps use
+`idiffTagsByKey`, and items with a non-object `tags` field use `idiffTags`.
+Save As preserves the original paths. Keep the same relative media layout
+when moving the JSON to another folder.
 
 ### Pairwise mode
 
@@ -178,7 +208,7 @@ instances, or pin one with `IDIFF_PID=<pid>`. See
 
 ### GitHub Actions
 
-Run **Build** with a version such as `0.8.0` to test Linux, macOS and
+Run **Build** with a version such as `0.8.1` to test Linux, macOS and
 Windows. Download the `idiff-windows` artifact and extract the enclosed
 ZIP before starting `idiff.exe`. The version is embedded in the executable.
 Windows requires the Visual C++ x64 runtime.
@@ -186,7 +216,7 @@ Windows requires the Visual C++ x64 runtime.
 **Release** calls the same build and also packages the macOS app.
 Enter a version and leave **Publish a GitHub Release** unchecked for a
 dry run. Check it to publish the tested archives for the selected commit.
-Pushing a tag such as `v0.8.0` publishes automatically after all jobs pass.
+Pushing a tag such as `v0.8.1` publishes automatically after all jobs pass.
 
 ### Prerequisites
 

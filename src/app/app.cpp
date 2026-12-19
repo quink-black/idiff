@@ -1261,6 +1261,22 @@ void App::open_comparison_config_dialog() {
     load_comparison_config_from_path(result.paths.front());
 }
 
+void App::save_comparison_config(bool save_as) {
+    std::string path;
+    if (save_as) {
+        auto result = state_->file_dialog->save({{"Comparison config (JSON)", "json"}},
+                                                "comparison.json");
+        if (!result.error.empty()) {
+            state_->status_text = "Config dialog error: " + result.error;
+            return;
+        }
+        if (result.paths.empty()) return;
+        path = result.paths.front();
+        if (!std::filesystem::path(path).has_extension()) path += ".json";
+    }
+    controller_->save_comparison_config(path);
+}
+
 void App::load_comparison_config_from_path(const std::string& path) {
     state_->file_watcher->clear();
     auto result = controller_->load_comparison_config(path);
@@ -1728,6 +1744,8 @@ void App::render_toolbar() {
     };
     in.on_open_files = [this]() { open_file_dialog(); };
     in.on_open_comparison_config = [this]() { open_comparison_config_dialog(); };
+    if (comparison_config_->has_config())
+        in.on_save_comparison_config = [this](bool save_as) { save_comparison_config(save_as); };
     in.on_save_viewport = [this]() { save_viewport_dialog(); };
     in.on_request_quit = [this]() { request_quit(); };
     in.on_reload_all_images = [this]() { reload_all_images(); };

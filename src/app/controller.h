@@ -22,6 +22,7 @@ class SelectionModel;
 class TimelineModel;
 class DiffService;
 class ComparisonConfigService;
+struct ComparisonGroupEntry;
 
 // Owns every non-UI service that drives the application.  Constructed
 // once per process inside App::init() after the platform IO seam (the
@@ -327,7 +328,8 @@ public:
     // themselves (comparison-group switching) use this so the
     // user's viewport mode and selection survive the swap.
     LoadImagesResult load_images(const std::vector<std::string>& paths,
-                                 bool first_load_auto_select = true);
+                                 bool first_load_auto_select = true,
+                                 const std::vector<ComparisonGroupEntry>* config_entries = nullptr);
 
     // Append a second library entry that opens the same file as
     // `index`, shifted by `frame_offset` on the shared timeline.  This
@@ -360,6 +362,7 @@ public:
     // (defaults to all-false when the config is empty or parse
     // failed) so the caller can refresh the viewport.
     SwitchGroupResult load_comparison_config(const std::string& path);
+    bool save_comparison_config(const std::string& path = {});
 
     // Switch the active comparison group to `group_idx`, releasing
     // the previous group's pixels first.  No-op when group_idx
@@ -383,6 +386,7 @@ public:
     SwitchGroupResult switch_to_comparison_group(int group_idx);
 
 private:
+    void remember_config_tags();
     std::unique_ptr<ImageLibrary> library_;
     std::unique_ptr<SelectionModel> selection_;
     std::unique_ptr<TimelineModel> timeline_;
