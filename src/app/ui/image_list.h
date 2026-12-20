@@ -18,6 +18,11 @@ struct ImageEntry;
 // host owns lifetime and must keep them alive across the call.
 struct ImageListInputs {
     ImageTags* tag_filter;
+    bool* compact_tags;
+    std::function<void(TagCategory)> on_clear_tags;
+    std::function<int(int)> pairwise_target;
+    std::function<void(int)> on_reveal_file;
+    std::function<void(int)> on_save_as;
     char* tag_input;
     static constexpr int tag_capacity = 128;
     std::vector<ImageEntry>* entries;

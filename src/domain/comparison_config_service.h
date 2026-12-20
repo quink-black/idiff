@@ -94,6 +94,7 @@ public:
     // caller normally calls switch_to(0) to bring in the first group.
     LoadConfigResult load(const std::string& path);
     void set_tags(int item, const ImageTags& tags);
+    bool clear_tags(TagCategory category);
     std::string save(const std::string& path);
 
     // Number of groups in the loaded config (0 when no config is

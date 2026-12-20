@@ -1767,6 +1767,45 @@ void App::render_toolbar() {
 void App::render_image_list() {
     ImageListInputs in;
     in.tag_filter = &state_->tag_filter;
+    in.compact_tags = &state_->settings.compact_tags;
+    in.on_clear_tags = [this](TagCategory category) {
+        controller_->clear_tags(category);
+        state_->tag_filter.clear(category);
+    };
+    in.pairwise_target = [this](int direction) {
+        return controller_->pairwise_target(direction, state_->tag_filter);
+    };
+    in.on_reveal_file = [this](int index) {
+        namespace fs = std::filesystem;
+        const auto& source = entries_view()[index].path;
+        std::error_code ec;
+        const auto path = fs::absolute(fs::u8path(source), ec);
+        if (ec || !fs::is_regular_file(path, ec)) {
+            state_->status_text = "Source file unavailable: " + source;
+            return;
+        }
+        const auto error = platform::reveal_file(path);
+        if (!error.empty()) state_->status_text = error;
+    };
+    in.on_save_as = [this](int index) {
+        auto confirm = [this](const std::string& path) {
+            const SDL_MessageBoxButtonData buttons[] = {
+                {SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 0, "Cancel"},
+                {0, 1, "Overwrite"},
+            };
+            const std::string message = "Replace the existing file?\n" + path;
+            const SDL_MessageBoxData box{SDL_MESSAGEBOX_WARNING, state_->window,
+                "Save As", message.c_str(), 2, buttons, nullptr};
+            int choice = 0;
+            if (SDL_ShowMessageBox(&box, &choice) != 0) {
+                state_->status_text = std::string("Cannot confirm overwrite: ") + SDL_GetError();
+                return false;
+            }
+            return choice == 1;
+        };
+        const auto error = save_media_as(*state_->file_dialog, entries_view()[index].path, confirm);
+        if (!error.empty()) state_->status_text = error;
+    };
     in.tag_input = state_->tag_input;
     in.entries = &entries_view();
     in.selection = selection_;

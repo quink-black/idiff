@@ -5,9 +5,17 @@
 
 #include <cstdlib>
 #include <filesystem>
+#include <vector>
 
 namespace idiff {
 namespace platform {
+
+std::string reveal_file(const std::filesystem::path& path) {
+    NSString* file = [NSString stringWithUTF8String:path.c_str()];
+    if (!file || ![[NSWorkspace sharedWorkspace] selectFile:file inFileViewerRootedAtPath:@""])
+        return "Finder could not reveal the selected file";
+    return {};
+}
 
 float get_dpi_scale() {
     NSScreen* screen = [NSScreen mainScreen];

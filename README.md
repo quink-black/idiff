@@ -34,19 +34,29 @@ directory for same-folder batches.
 
 ### Image tags
 
-Click **Tags** beside a file in **Media List**, or right-click its name and
-choose **Tags**. Combine any of five colors, numbers 1–9 and text labels.
+Right-click a file in **Media List** and choose **Tags**. Combine any of five colors, numbers 1–9 and text labels.
 Press Enter or click **Add** to add a label. Uncheck a tag to remove it or use **Clear tags** to remove all tags on that item.
 
 **Ctrl+1** through **Ctrl+9** toggle a number on each selected row that
 matches the current filter. In Pairwise mode the shortcut targets the
 candidate when present. Plain digits still switch channels.
 
-Choose **Filter tags** to show files matching **any** checked tag. **Reset**
+The five color flags appear as dots. Numbers have fixed badge colors and
+case-sensitive labels get a stable color from their text. By default badges
+appear below the filename. **Compact** puts dots before the name and other
+badges after it; **Expand** restores the second line. Hover a clipped row for
+details. The layout is saved in `panel.compact_tags`, not in comparison JSON.
+
+Choose **Filters** to show files matching **any** checked tag. **Reset**
 shows all files. Filtering leaves the comparison and selection intact, so
 **Remove Selected** also affects hidden selections. Tags survive sorting and
 reloads. For media opened directly, tags last until the file is removed or
 idiff closes. Source images are unchanged.
+
+**Tags → Clear** offers **Clear All Numeric**, **Clear All Colors**, **Clear All Texts**
+and **Clear All**. Confirm with **Clear** or choose **Cancel**. Unlike **Clear tags**
+on one row, this affects all media, including filtered rows and inactive comparison
+groups. Other tag categories are preserved. Save the configuration explicitly.
 
 #### Saving comparison tags
 
@@ -77,6 +87,15 @@ A plain string becomes a URL object only when tagged. Legacy URL maps use
 Save As preserves the original paths. Keep the same relative media layout
 when moving the JSON to another folder.
 
+### Local file actions
+
+Right-click a row to act on that file, regardless of selection. **Show in File Explorer**
+reveals it in Windows Explorer or macOS Finder. Linux requests selection via
+FileManager1 and falls back to opening the folder with `xdg-open`. **Save As...**
+copies the original bytes with the original filename suggested. Confirm before
+replacing an existing file. The copy is not added to the list. Neither action
+uses URL-backed cache files or decoded frames.
+
 ### Pairwise mode
 
 Right-click an image, choose **Mark as Reference**, then enable
@@ -84,6 +103,10 @@ Right-click an image, choose **Mark as Reference**, then enable
 checkbox to compare it with the reference. Each click replaces the
 previous candidate, even across filename or folder groups. Clicking the
 same candidate keeps it selected. Click the reference to show it alone.
+
+With **Media List** focused, **↑** and **↓** replace the candidate in visible
+order, skipping filtered rows. They stop at either end without switching
+comparison configs or loading another group. Landing on **Ref** shows it alone.
 
 If you enable the mode without marking a reference, idiff pins the current
 `[Ref]` or the first image you click. Only the first other selected image

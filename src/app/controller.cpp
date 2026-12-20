@@ -288,6 +288,27 @@ void AppController::toggle_number_tag(int number, const ImageTags& filter) {
     }
 }
 
+void AppController::clear_tags(TagCategory category) {
+    remember_config_tags();
+    bool changed = comparison_config_->clear_tags(category);
+    for (auto& entry : library_->all()) changed |= entry.tags.clear(category);
+    status_reporter_->set_status(changed ? "Tags cleared" : "No matching tags to clear");
+}
+
+int AppController::pairwise_target(int direction, const ImageTags& filter) const {
+    if (!pairwise_mode_ || (direction != 1 && direction != -1)) return -1;
+    int ref = -1;
+    get_ref_index(ref);
+    int anchor = ref;
+    for (int index : selection_->indices())
+        if (index != ref) anchor = index;
+    const int count = static_cast<int>(library_->size());
+    if (anchor < 0 && direction < 0) anchor = count;
+    for (int i = anchor + direction; i >= 0 && i < count; i += direction)
+        if (library_->at(i).tags.matches(filter)) return i;
+    return -1;
+}
+
 bool AppController::select_group(int index) {
     auto group = group_indices(index);
     if (group.empty()) return false;
@@ -1151,6 +1172,7 @@ int AppController::duplicate_entry(int index, int frame_offset,
 
     ImageEntry entry;
     entry.path = path;
+    entry.remote_source = entries[index].remote_source;
     auto sep = path.find_last_of("/\\");
     entry.filename = (sep != std::string::npos) ? path.substr(sep + 1)
                                                 : path;
@@ -1277,6 +1299,7 @@ AppController::switch_to_comparison_group(int group_idx) {
         if (entry.config_item < 0) continue;
         const auto& item = comparison_config_->config().groups[group_idx].items[entry.config_item];
         entry.tags = item.tags;
+        entry.remote_source = item.url.find("://") != std::string::npos;
         // Keep the original file order until sorting is complete.
         if (entry.label_custom) {
             entry.filename = entry.display_label;

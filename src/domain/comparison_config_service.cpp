@@ -195,6 +195,14 @@ void ComparisonConfigService::set_tags(int item, const ImageTags& tags) {
     config_.groups.at(current_index_).items.at(item).tags = tags;
 }
 
+bool ComparisonConfigService::clear_tags(TagCategory category) {
+    bool changed = false;
+    for (auto& group : config_.groups)
+        for (auto& item : group.items)
+            changed |= item.tags.clear(category);
+    return changed;
+}
+
 std::string ComparisonConfigService::save(const std::string& path) {
     return save_comparison_config(config_, path.empty() ? config_.source_path : path);
 }

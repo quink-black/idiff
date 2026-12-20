@@ -2,6 +2,7 @@
 #include "util/logger.h"
 
 #include <nfd.h>
+#include <filesystem>
 
 namespace idiff {
 
@@ -38,6 +39,32 @@ FileDialogResult make_error(const char* what) {
 }
 
 } // namespace
+
+std::string save_media_as(IFileDialog& dialog, const std::string& source,
+                          const std::function<bool(const std::string&)>& confirm_overwrite) {
+    namespace fs = std::filesystem;
+    if (source.empty() || source.find("://") != std::string::npos)
+        return "Save As requires an original local file";
+    std::error_code ec;
+    const auto from = fs::u8path(source);
+    if (!fs::is_regular_file(from, ec)) return "Source file unavailable: " + source;
+    const auto result = dialog.save({}, from.filename().u8string());
+    if (!result.error.empty() || result.paths.empty()) return result.error;
+    const auto& name = result.paths.front();
+    const auto to = fs::u8path(name);
+    auto options = fs::copy_options::none;
+    if (fs::exists(to, ec)) {
+        if (!fs::is_regular_file(to, ec)) return "Not a regular file: " + name;
+        if (fs::equivalent(from, to, ec)) return "Source and destination are the same file";
+        if (ec) return "Cannot compare files: " + ec.message();
+        if (!confirm_overwrite(name)) return {};
+        options = fs::copy_options::overwrite_existing;
+    } else if (ec) {
+        return "Cannot access destination: " + ec.message();
+    }
+    if (!fs::copy_file(from, to, options, ec)) return "Cannot copy to " + name + ": " + ec.message();
+    return {};
+}
 
 FileDialogResult NfdFileDialog::open_multiple(
     const std::vector<FileDialogFilter>& filters) {

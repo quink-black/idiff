@@ -22,6 +22,8 @@
 #include "app/io/texture_uploader.h"
 #include "app/status_reporter.h"
 #include "app/settings.h"
+#include "app/ui/image_list.h"
+#include "app/ui/tag_badges.h"
 #include "app/app.h"
 #include "domain/comparison_config_service.h"
 #include "domain/diff_service.h"
@@ -1636,6 +1638,83 @@ TEST_CASE("Pairwise clicks keep a fixed reference", "[controller][pairwise]") {
         REQUIRE(selection.indices() == std::set<int>{expected, candidate});
     };
 
+    SECTION("focused arrows navigate visible rows across groups and follow mouse selection") {
+        using namespace idiff;
+        controller.set_pairwise_mode(true);
+        controller.mark_as_reference(1);
+        auto& entries = controller.library().all();
+        ImageTags filter;
+        filter.colors.set(0);
+        for (int i : {0, 1, 3}) entries[i].tags = filter;
+        entries[3].display_label = std::string(200, 'a');
+        entries[3].tags.labels.insert(std::string(150, 'b'));
+        entries[3].tags.numbers.set();
+        bool compact = false;
+        int anchor = -1;
+        GroupMode mode = GroupMode::ByName;
+        ImageListInputs in{};
+        in.entries = &entries;
+        in.selection = &selection;
+        in.tag_filter = &filter;
+        in.compact_tags = &compact;
+        in.pairwise_mode = true;
+        in.group_mode_ptr = &mode;
+        in.last_clicked_index = &anchor;
+        in.get_ref_index = [&](int& ref) { controller.get_ref_index(ref); };
+        in.pairwise_target = [&](int dir) { return controller.pairwise_target(dir, filter); };
+        in.on_click_entry = [&](int index) { controller.click_in_group(index); };
+
+        ImGui::CreateContext();
+        struct Cleanup { ~Cleanup() { ImGui::DestroyContext(); } } cleanup;
+        auto& io = ImGui::GetIO();
+        io.IniFilename = nullptr;
+        io.DisplaySize = {800, 600};
+        io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
+        io.Fonts->Build();
+        auto frame = [&](bool typing = false) {
+            ImGui::NewFrame();
+            io.WantTextInput = typing;
+            render_image_list(in);
+            ImGui::Render();
+        };
+        auto press = [&](ImGuiKey key, bool typing = false) {
+            io.AddKeyEvent(key, true);
+            frame(typing);
+            io.AddKeyEvent(key, false);
+            frame();
+        };
+        frame();
+        frame();
+        press(ImGuiKey_DownArrow);
+        check_pair(1, 3);
+        CHECK(anchor == 3);
+        press(ImGuiKey_DownArrow);
+        check_pair(1, 3);
+        press(ImGuiKey_UpArrow, true);
+        check_pair(1, 3);
+        frame();
+        press(ImGuiKey_UpArrow);
+        check_pair(1, 1);
+        compact = true;
+        ImGui::StyleColorsLight();
+        press(ImGuiKey_UpArrow);
+        check_pair(1, 0);
+        press(ImGuiKey_UpArrow);
+        check_pair(1, 0);
+        in.on_click_entry(3);
+        press(ImGuiKey_UpArrow);
+        check_pair(1, 1);
+
+        ImGui::NewFrame();
+        ImGui::SetNextWindowFocus();
+        ImGui::Begin("Other panel");
+        ImGui::End();
+        render_image_list(in);
+        ImGui::Render();
+        press(ImGuiKey_DownArrow);
+        check_pair(1, 1);
+    }
+
     SECTION("number shortcuts respect the filter and protect the paired reference") {
         controller.set_group_mode(idiff::GroupMode::None);
         controller.click_in_group(0);
@@ -1800,9 +1879,13 @@ TEST_CASE("Pairwise preference round-trips through settings", "[settings][pairwi
     auto path = std::filesystem::temp_directory_path() / "idiff_pairwise_settings.txt";
     idiff::AppSettings settings;
     REQUIRE_FALSE(settings.pairwise_mode);
+    std::ofstream(path) << "panel.pairwise_mode=true\n";
+    CHECK_FALSE(idiff::AppSettings::load(path.string()).compact_tags);
+    settings.compact_tags = true;
     settings.pairwise_mode = true;
     REQUIRE(settings.save(path.string()));
     REQUIRE(idiff::AppSettings::load(path.string()).pairwise_mode);
+    CHECK(idiff::AppSettings::load(path.string()).compact_tags);
     std::filesystem::remove(path);
 }
 
@@ -1843,6 +1926,36 @@ TEST_CASE("Inspector remembers both stacked views", "[settings][inspector]") {
     std::filesystem::remove(path);
 }
 
+TEST_CASE("Badge colors are stable across entries and builds", "[tags]") {
+    using namespace idiff;
+    for (int i = 1; i <= 9; ++i) {
+        const auto color = number_badge_color(i);
+        CHECK(color == badge_palette[i - 1]);
+        CHECK(color == number_badge_color(i));
+    }
+    CHECK(number_badge_color(1) == IM_COL32(226, 163, 172, 255));
+    CHECK(text_badge_color("draft") == IM_COL32(187, 203, 143, 255));
+    CHECK(text_badge_color(std::string("draft")) == text_badge_color("draft"));
+    CHECK(text_badge_color("Draft") == badge_palette[1]);
+    CHECK(text_badge_color(u8"Caff\u00e8") == badge_palette[6]);
+}
+
+TEST_CASE("Clearing a category preserves all unrelated tags", "[tags]") {
+    using namespace idiff;
+    for (auto category : {TagCategory::Numeric, TagCategory::Colors, TagCategory::Texts, TagCategory::All}) {
+        ImageTags tags;
+        tags.colors.set();
+        tags.numbers.set();
+        tags.labels = {"Test", "test"};
+        CHECK(tags.clear(category));
+        CHECK_FALSE(tags.clear(category));
+        const bool all = category == TagCategory::All;
+        CHECK(tags.colors.count() == ((all || category == TagCategory::Colors) ? 0 : 5));
+        CHECK(tags.numbers.count() == ((all || category == TagCategory::Numeric) ? 0 : 9));
+        CHECK(tags.labels.size() == ((all || category == TagCategory::Texts) ? 0 : 2));
+    }
+}
+
 TEST_CASE("Comparison tags follow item identity across groups, sorting and saves",
           "[controller][config][tags]") {
     CountingUploader uploader;
@@ -1859,6 +1972,8 @@ TEST_CASE("Comparison tags follow item identity across groups, sorting and saves
     auto& entries = controller.library().all();
     REQUIRE(entries.size() == 3);
     REQUIRE(entries[0].display_label == "Z");
+    // The staged file:// URLs have real cache files but are not original local paths.
+    CHECK_FALSE(entries[0].has_local_source());
     for (auto& entry : entries) entry.tags.add_label(entry.display_label);
     controller.move_entry(0, 2);
     controller.switch_to_comparison_group(1);
@@ -1869,19 +1984,50 @@ TEST_CASE("Comparison tags follow item identity across groups, sorting and saves
     REQUIRE(entries.size() == 3);
     for (const auto& entry : entries)
         CHECK(entry.tags.labels.count(entry.display_label) == 1);
-    entries[0].tags.colors.set(3);
-    const auto copy = (sc.dir / "saved.json").string();
-    REQUIRE(controller.save_comparison_config(copy));
-    entries[0].tags.colors.set(4);
-    REQUIRE(controller.save_comparison_config());
-    CHECK(idiff::load_comparison_config(sc.json.string()).groups[0].items[2].tags.empty());
-    controller.load_comparison_config(copy);
-    REQUIRE(entries.size() == 3);
-    CHECK(entries[0].tags.colors.count() == 2);
-    for (const auto& entry : entries)
-        CHECK(entry.tags.labels.count(entry.display_label) == 1);
-    controller.switch_to_comparison_group(1);
-    REQUIRE(entries.size() == 1);
-    CHECK(entries[0].tags.numbers[8]);
+    SECTION("global clear includes hidden entries and inactive groups without saving") {
+        controller.set_pairwise_mode(true);
+        controller.mark_as_reference(0);
+        controller.click_in_group(1);
+        const auto selected = controller.selection().indices();
+        idiff::ImageTags filter;
+        filter.labels.insert("A");
+        for (auto& entry : entries) entry.tags.numbers.set();
+        REQUIRE_FALSE(entries[0].tags.matches(filter));
+        REQUIRE(controller.save_comparison_config());
+        controller.clear_tags(idiff::TagCategory::Numeric);
+        CHECK(controller.selection().indices() == selected);
+        int ref = -1;
+        controller.get_ref_index(ref);
+        CHECK(ref == 0);
+        for (const auto& entry : entries) {
+            CHECK(entry.tags.numbers.none());
+            CHECK(entry.tags.labels.count(entry.display_label) == 1);
+        }
+        controller.switch_to_comparison_group(1);
+        REQUIRE(entries.size() == 1);
+        CHECK(entries.front().tags.empty());
+        CHECK(idiff::load_comparison_config(sc.json.string()).groups[1].items[0].tags.numbers[8]);
+        REQUIRE(controller.save_comparison_config());
+        const auto saved = idiff::load_comparison_config(sc.json.string());
+        CHECK(saved.groups[1].items[0].tags.empty());
+        CHECK(saved.groups[0].items[0].tags.labels.count("A") == 1);
+        CHECK(saved.groups[0].items[0].tags.numbers.none());
+    }
+    SECTION("save as retains edits") {
+        entries[0].tags.colors.set(3);
+        const auto copy = (sc.dir / "saved.json").string();
+        REQUIRE(controller.save_comparison_config(copy));
+        entries[0].tags.colors.set(4);
+        REQUIRE(controller.save_comparison_config());
+        CHECK(idiff::load_comparison_config(sc.json.string()).groups[0].items[2].tags.empty());
+        controller.load_comparison_config(copy);
+        REQUIRE(entries.size() == 3);
+        CHECK(entries[0].tags.colors.count() == 2);
+        for (const auto& entry : entries)
+            CHECK(entry.tags.labels.count(entry.display_label) == 1);
+        controller.switch_to_comparison_group(1);
+        REQUIRE(entries.size() == 1);
+        CHECK(entries[0].tags.numbers[8]);
+    }
     std::filesystem::remove_all(sc.dir);
 }
