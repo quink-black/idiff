@@ -11,6 +11,7 @@
 // and destroyed before NFD_Quit(); it does not own NFD's process-wide
 // state.
 
+#include <functional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -50,6 +51,10 @@ public:
         const std::vector<FileDialogFilter>& filters,
         std::string_view default_name) = 0;
 };
+
+// Returns an error message, or an empty string on success or cancellation.
+std::string save_media_as(IFileDialog& dialog, const std::string& source,
+                          const std::function<bool(const std::string&)>& confirm_overwrite);
 
 // NFD-backed default implementation.
 class NfdFileDialog : public IFileDialog {

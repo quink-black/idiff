@@ -18,6 +18,7 @@ class ITextureUploader;
 class IStatusReporter;
 class ImageLibrary;
 struct ImageTags;
+enum class TagCategory;
 class SelectionModel;
 class TimelineModel;
 class DiffService;
@@ -86,6 +87,8 @@ public:
     bool pairwise_mode() const noexcept { return pairwise_mode_; }
     void set_pairwise_mode(bool enabled);
     void toggle_number_tag(int number, const ImageTags& filter);
+    void clear_tags(TagCategory category);
+    int pairwise_target(int direction, const ImageTags& filter) const;
 
     // Current grouping mode.  Drives the sort strategy, the
     // group_indices() key, and the comparison_key_of() namespace.

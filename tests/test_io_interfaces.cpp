@@ -5,6 +5,9 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <cstdint>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <vector>
 
 using idiff::FileDialogFilter;
@@ -83,6 +86,63 @@ TEST_CASE("Texture tiles project exactly into logical image space",
     REQUIRE(rect.y0 == 1044.0f);
     REQUIRE(rect.x1 == 3082.0f);
     REQUIRE(rect.y1 == 2068.0f);
+}
+
+TEST_CASE("Media Save As copies original bytes only after consent", "[io][media]") {
+    namespace fs = std::filesystem;
+    const auto dir = fs::temp_directory_path() / "idiff_save_media_test";
+    fs::remove_all(dir);
+    fs::create_directories(dir);
+    const auto from = dir / fs::u8path(u8"source ' \u00e8.png");
+    const auto to = dir / fs::u8path(u8"copy \u753b.png");
+    const std::string bytes("a\0\xff\r\n", 5);
+    std::ofstream(from, std::ios::binary) << bytes;
+    auto read = [](const fs::path& path) {
+        std::ifstream input(path, std::ios::binary);
+        return std::string(std::istreambuf_iterator<char>(input), {});
+    };
+    FakeFileDialog dialog;
+    int prompts = 0;
+    bool overwrite = false;
+    auto confirm = [&](const std::string& path) {
+        CHECK(path == to.u8string());
+        ++prompts;
+        return overwrite;
+    };
+    CHECK_FALSE(idiff::save_media_as(dialog, "https://example.org/a.png", confirm).empty());
+    CHECK_FALSE(idiff::save_media_as(dialog, to.u8string(), confirm).empty());
+    CHECK(dialog.calls.empty());
+    auto save = [&]() { return idiff::save_media_as(dialog, from.u8string(), confirm); };
+    CHECK(save().empty());
+    REQUIRE(dialog.calls.size() == 1);
+    CHECK(dialog.calls.front().default_name == from.filename().u8string());
+    CHECK_FALSE(fs::exists(to));
+    dialog.next.paths = {from.u8string()};
+    CHECK_FALSE(save().empty());
+    std::error_code ec;
+    const auto alias = dir / "alias.png";
+    fs::create_hard_link(from, alias, ec);
+    if (!ec) {
+        dialog.next.paths = {alias.u8string()};
+        CHECK_FALSE(save().empty());
+        CHECK(read(from) == bytes);
+    }
+    dialog.next.paths = {(dir / "missing" / "file").u8string()};
+    CHECK_FALSE(save().empty());
+    dialog.next.paths = {to.u8string()};
+    CHECK(save().empty());
+    CHECK(read(to) == bytes);
+    CHECK(prompts == 0);
+    std::ofstream(to) << "old";
+    CHECK(save().empty());
+    CHECK(read(to) == "old");
+    CHECK(prompts == 1);
+    overwrite = true;
+    CHECK(save().empty());
+    CHECK(prompts == 2);
+    CHECK(read(to) == bytes);
+    CHECK(read(from) == bytes);
+    fs::remove_all(dir);
 }
 
 TEST_CASE("FakeFileDialog records what was asked of it", "[io]") {

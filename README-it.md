@@ -22,7 +22,13 @@ Trascina una riga per riordinarla. Usa Maiusc+clic sul nome per un intervallo. C
 
 Il riferimento **Ref** iniziale è la prima riga selezionata in ordine di elenco. **Mark as Reference** lo fissa senza spostare la riga. **Group by Name** raggruppa i nomi senza estensione anche in cartelle diverse. **Group by Folder** usa la cartella di appartenenza. **No Grouping** consente la selezione libera.
 
+### Operazioni sui file locali
+
+Con il clic destro agisci sul file della riga, indipendentemente dalla selezione. **Show in File Explorer** lo evidenzia in Esplora file su Windows o nel Finder su macOS. Su Linux usa FileManager1 e, se non disponibile, apre la cartella con `xdg-open`. **Save As...** propone il nome originale e copia il file senza modificarne il contenuto. La sovrascrittura richiede conferma. La copia non viene aggiunta all’elenco. Le due operazioni non usano file in cache provenienti da URL né fotogrammi decodificati.
+
 ### Pairwise mode
+
+Con il focus su **Media List**, **↑** e **↓** sostituiscono la candidata nell’ordine visibile, saltando le righe filtrate. Si fermano agli estremi senza caricare altri gruppi della configurazione. Quando raggiungi **Ref**, resta visibile solo il riferimento.
 
 Fissa Ref e attiva **Pairwise mode**. Fai clic su un nome o una casella, anche in un altro gruppo dell’elenco, per sostituire la candidata. Un altro clic sulla stessa candidata mantiene la coppia. Fai clic su Ref per vederla da sola. Se imposti la candidata come Ref, i ruoli si scambiano.
 
@@ -33,9 +39,13 @@ All’attivazione idiff conserva Ref e la prima altra immagine selezionata. Con 
 
 ### Tag e filtri
 
-Apri **Tags** accanto al file o dal menu contestuale. Puoi combinare rosa, ocra, verde acqua, blu e viola con i numeri da 1 a 9 e più etichette di testo. Scrivi un’etichetta e premi Invio o **Add**. Togli la spunta per rimuoverla oppure usa **Clear tags**. Da **Ctrl+1** a **Ctrl+9** attivi o disattivi il numero sulle righe selezionate che soddisfano il filtro. In Pairwise la scorciatoia agisce sulla candidata, se presente.
+Fai clic destro sul file in **Media List** e scegli **Tags**. Puoi combinare rosa, ocra, verde acqua, blu e viola con i numeri da 1 a 9 e più etichette di testo. Scrivi un’etichetta e premi Invio o **Add**. Togli la spunta per rimuoverla oppure usa **Clear tags**. Da **Ctrl+1** a **Ctrl+9** attivi o disattivi il numero sulle righe selezionate che soddisfano il filtro. In Pairwise la scorciatoia agisce sulla candidata, se presente.
 
-**Filter tags** mostra le righe con almeno uno dei tag spuntati (OR). **Reset** azzera il filtro. Il confronto e la selezione restano attivi. **Remove Selected** coinvolge anche le righe selezionate nascoste. I tag sui file aperti direttamente durano fino alla rimozione o alla chiusura. Ordinamento e ricaricamento li conservano.
+I cinque colori appaiono come punti. I numeri hanno colori fissi e le etichette ricevono un colore stabile in base al testo, distinguendo maiuscole e minuscole. I tag appaiono sotto il nome per impostazione predefinita. **Compact** mette i punti prima del nome e gli altri tag dopo. **Expand** ripristina la seconda riga. Passa il puntatore sulla riga per leggere i dettagli troncati. L’app salva la preferenza in `panel.compact_tags`, non nel JSON di confronto.
+
+**Tags → Clear** offre **Clear All Numeric**, **Clear All Colors**, **Clear All Texts** e **Clear All**. Conferma con **Clear** o annulla con **Cancel**. A differenza di **Clear tags** sulla singola riga, il comando coinvolge tutti i media, comprese le righe filtrate e i gruppi non attivi della configurazione. Le altre categorie restano invariate. Salva esplicitamente la configurazione.
+
+**Filters** mostra le righe con almeno uno dei tag spuntati (OR). **Reset** azzera il filtro. Il confronto e la selezione restano attivi. **Remove Selected** coinvolge anche le righe selezionate nascoste. I tag sui file aperti direttamente durano fino alla rimozione o alla chiusura. Ordinamento e ricaricamento li conservano.
 
 ### Comparison Config
 

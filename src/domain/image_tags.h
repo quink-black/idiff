@@ -7,6 +7,8 @@
 
 namespace idiff {
 
+enum class TagCategory { Numeric, Colors, Texts, All };
+
 struct ImageTags {
     std::bitset<5> colors;
     std::bitset<9> numbers;
@@ -14,6 +16,23 @@ struct ImageTags {
 
     bool empty() const {
         return colors.none() && numbers.none() && labels.empty();
+    }
+
+    bool clear(TagCategory category) {
+        bool changed = false;
+        if (category == TagCategory::Numeric || category == TagCategory::All) {
+            changed |= numbers.any();
+            numbers.reset();
+        }
+        if (category == TagCategory::Colors || category == TagCategory::All) {
+            changed |= colors.any();
+            colors.reset();
+        }
+        if (category == TagCategory::Texts || category == TagCategory::All) {
+            changed |= !labels.empty();
+            labels.clear();
+        }
+        return changed;
     }
 
     void add_label(const std::string& value) {

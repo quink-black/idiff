@@ -1,4 +1,5 @@
 #include "app/ui/image_list.h"
+#include "app/ui/tag_badges.h"
 
 #include "app/app.h"             // ImageEntry
 #include "core/media_source.h"   // MediaSource::frame_count()
@@ -93,9 +94,21 @@ void tag_editor(ImageTags& tags, const ImageListInputs& in) {
     if (ImGui::Button("Clear tags")) tags = {};
 }
 
-void tag_filter(ImageTags& filter, const std::vector<ImageEntry>& entries) {
+void tag_toolbar(const ImageListInputs& in) {
+    auto& filter = *in.tag_filter;
+    const auto& entries = *in.entries;
     if (entries.empty()) filter = {};
-    if (ImGui::Button("Filter tags")) ImGui::OpenPopup("tag_filter");
+    const auto& style = ImGui::GetStyle();
+    const float right = ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x;
+    auto button = [&](const char* label) {
+        const float width = ImGui::CalcTextSize(label).x + style.FramePadding.x * 2;
+        if (ImGui::GetItemRectMax().x + style.ItemSpacing.x + width <= right) ImGui::SameLine();
+        return ImGui::Button(label);
+    };
+    ImGui::PushID("tag_toolbar");
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted("Tags");
+    if (button("Filters")) ImGui::OpenPopup("tag_filter");
     if (ImGui::BeginPopup("tag_filter")) {
         ImGui::TextDisabled("Match any selected tag");
         flag_controls(filter);
@@ -105,25 +118,129 @@ void tag_filter(ImageTags& filter, const std::vector<ImageEntry>& entries) {
         label_controls(filter, choices);
         ImGui::EndPopup();
     }
-    if (!filter.empty()) {
-        ImGui::SameLine();
-        if (ImGui::Button("Reset")) filter = {};
+    if (button(*in.compact_tags ? "Expand" : "Compact")) {
+        *in.compact_tags = !*in.compact_tags;
+        if (in.on_settings_changed) in.on_settings_changed();
     }
+    if (button("Clear")) ImGui::OpenPopup("clear_tags");
+    struct Action { const char* title; TagCategory category; };
+    static constexpr Action actions[] = {
+        {"Clear All Numeric", TagCategory::Numeric}, {"Clear All Colors", TagCategory::Colors},
+        {"Clear All Texts", TagCategory::Texts}, {"Clear All", TagCategory::All},
+    };
+    const char* requested = nullptr;
+    if (ImGui::BeginPopup("clear_tags")) {
+        for (const auto& action : actions)
+            if (ImGui::MenuItem(action.title)) requested = action.title;
+        ImGui::EndPopup();
+    }
+    if (requested) ImGui::OpenPopup(requested);
+    for (const auto& action : actions) {
+        if (!ImGui::BeginPopupModal(action.title, nullptr, ImGuiWindowFlags_AlwaysAutoResize)) continue;
+        ImGui::TextUnformatted("Clear these tags from all loaded media,\nincluding hidden rows and all config groups?");
+        if (ImGui::Button("Cancel")) ImGui::CloseCurrentPopup();
+        ImGui::SetItemDefaultFocus();
+        ImGui::SameLine();
+        if (ImGui::Button("Clear")) {
+            if (in.on_clear_tags) in.on_clear_tags(action.category);
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::EndPopup();
+    }
+    if (!filter.empty() && button("Reset")) filter = {};
+    ImGui::PopID();
 }
 
-void tag_summary(const ImageTags& tags) {
-    ImGui::Indent();
-    for (int i = 0; i < 5; ++i) {
-        if (!tags.colors[i]) continue;
-        color_dot(i);
-        ImGui::SameLine(0, 2);
+// Draw over the row's single Selectable. Badges never become focus or drag targets.
+// A null draw list measures the wrapped height before submitting the Selectable.
+float layout_row(const ImageEntry& entry, bool compact, ImVec2 start, float width, ImDrawList* draw) {
+    const auto& tags = entry.tags;
+    const float h = ImGui::GetTextLineHeight();
+    const float gap = 2.0f;
+    if (!draw && (compact || tags.empty())) return h;
+    const auto* name = entry.display_label.c_str();
+    const float pad = h * 0.3f;
+    auto pill_width = [&](const char* text) { return ImGui::CalcTextSize(text).x + pad * 2; };
+    float right = start.x + width;
+    ImVec2 p = start;
+    bool overflow = false;
+    float name_width = draw ? std::min(width, ImGui::CalcTextSize(name).x) : 0;
+    if (compact && !tags.empty()) {
+        // Fit all badges before clipping any. Reserve a readable filename and
+        // a visible overflow marker when even the shortened name won't fit.
+        float needed = tags.colors.count() * (h + gap);
+        for (int i = 1; i <= 9; ++i)
+            if (tags.numbers[i - 1]) needed += pill_width(std::to_string(i).c_str()) + gap;
+        for (const auto& label : tags.labels) needed += pill_width(label.c_str()) + gap;
+        const float minimum = std::min(name_width, width * 0.45f);
+        overflow = minimum + needed > width;
+        if (overflow) right -= std::min(h, width * 0.3f);
+        name_width = std::max(minimum, std::min(name_width, width - needed));
     }
-    std::string text;
-    for (int i = 0; i < 9; ++i)
-        if (tags.numbers[i]) text += "[" + std::to_string(i + 1) + "] ";
-    for (const auto& label : tags.labels) text += "#" + label + " ";
-    ImGui::TextWrapped("%s", text.c_str());
-    ImGui::Unindent();
+    const char* tip = nullptr;
+    auto place = [&](float w) {
+        if (p.x + w <= right) return true;
+        if (compact) { overflow = true; return false; }
+        p = ImVec2(start.x, p.y + h + gap);
+        return true;
+    };
+    auto colors = [&]() {
+        for (int i = 0; i < 5; ++i) {
+            if (!tags.colors[i]) continue;
+            if (compact && p.x + h + gap + name_width > right) break;
+            if (!place(h)) break;
+            if (draw) {
+                draw->AddCircleFilled(ImVec2(p.x + h / 2, p.y + h / 2), h * 0.39f, palette[i].value);
+                if (ImGui::IsMouseHoveringRect(p, ImVec2(p.x + h, p.y + h))) tip = palette[i].name;
+            }
+            p.x += h + gap;
+        }
+    };
+    if (compact) colors();
+    if (draw) {
+        draw->PushClipRect(p, ImVec2(p.x + name_width, p.y + h), true);
+        draw->AddText(p, ImGui::GetColorU32(ImGuiCol_Text), name);
+        draw->PopClipRect();
+        p.x += name_width + gap;
+    }
+    if (!compact && !tags.empty()) {
+        p = ImVec2(start.x, start.y + h + gap);
+        colors();
+    }
+    auto pill = [&](const char* label, ImU32 color) {
+        const float natural = pill_width(label);
+        float w = std::min(width, natural);
+        if (compact && right - p.x >= h * 1.5f) w = std::min(w, right - p.x);
+        if (!place(w)) return;
+        if (draw) {
+            draw->AddRectFilled(p, ImVec2(p.x + w, p.y + h), color, h / 2);
+            draw->PushClipRect(p, ImVec2(p.x + w - pad / 2, p.y + h), true);
+            draw->AddText(ImVec2(p.x + pad, p.y), IM_COL32(24, 28, 36, 255), label);
+            draw->PopClipRect();
+        }
+        if (w < natural) overflow = true;
+        p.x += w + gap;
+    };
+    for (int i = 1; i <= 9; ++i)
+        if (tags.numbers[i - 1]) pill(std::to_string(i).c_str(), number_badge_color(i));
+    for (const auto& label : tags.labels) pill(label.c_str(), text_badge_color(label));
+    if (compact && overflow) draw->AddText(ImVec2(right, start.y), ImGui::GetColorU32(ImGuiCol_Text), "+");
+    if (draw && ImGui::IsItemHovered()) {
+        if (tip) ImGui::SetTooltip("%s", tip);
+        else if (ImGui::BeginTooltip()) {
+            ImGui::PushTextWrapPos(ImGui::GetFontSize() * 28);
+            ImGui::TextUnformatted(name);
+            ImGui::TextUnformatted(entry.path.c_str());
+            if (overflow) {
+                for (int i = 0; i < 5; ++i) if (tags.colors[i]) ImGui::TextUnformatted(palette[i].name);
+                for (int i = 0; i < 9; ++i) if (tags.numbers[i]) ImGui::Text("%d", i + 1);
+                for (const auto& label : tags.labels) ImGui::TextUnformatted(label.c_str());
+            }
+            ImGui::PopTextWrapPos();
+            ImGui::EndTooltip();
+        }
+    }
+    return p.y - start.y + h;
 }
 
 } // namespace
@@ -276,19 +393,28 @@ void render_image_list(const ImageListInputs& in) {
         }
     }
 
-    if (!pairwise && selection.size() >= 2) {
-        ImGui::SameLine();
-        if (ImGui::SmallButton("Clear")) {
-            if (in.on_unselect_all) in.on_unselect_all();
+    ImGui::Separator();
+    tag_toolbar(in);
+    int target = -1;
+    if (pairwise && in.pairwise_target && in.on_click_entry &&
+        ImGui::IsWindowFocused(ImGuiFocusedFlags_ChildWindows) && !ImGui::GetIO().WantTextInput &&
+        !ImGui::IsAnyItemActive() && !ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup)) {
+        if (ImGui::Shortcut(ImGuiKey_DownArrow, ImGuiInputFlags_Repeat)) target = in.pairwise_target(1);
+        if (ImGui::Shortcut(ImGuiKey_UpArrow, ImGuiInputFlags_Repeat)) target = in.pairwise_target(-1);
+        if (target >= 0) {
+            in.on_click_entry(target);
+            if (in.last_clicked_index) *in.last_clicked_index = target;
         }
     }
-
-    ImGui::Separator();
-
-    tag_filter(*in.tag_filter, entries);
     if (!selection.empty()) {
-        ImGui::TextColored(ImVec4(0.40f, 0.80f, 1.00f, 1.00f),
-                           "%zu selected", selection.size());
+        const float width = ImGui::GetContentRegionAvail().x;
+        ImGui::Text("%zu selected", selection.size());
+        if (!pairwise && selection.size() >= 2) {
+            const auto& style = ImGui::GetStyle();
+            if (ImGui::GetItemRectSize().x + style.ItemSpacing.x + ImGui::CalcTextSize("Unselect").x +
+                    2 * style.FramePadding.x <= width) ImGui::SameLine();
+            if (ImGui::SmallButton("Unselect") && in.on_unselect_all) in.on_unselect_all();
+        }
     }
 
     // Duplicating for frame comparison appends to `entries`.  It must
@@ -388,19 +514,18 @@ void render_image_list(const ImageListInputs& in) {
                 ImGui::SameLine();
             }
 
-            if (ImGui::SmallButton("Tags##edit")) ImGui::OpenPopup("edit_tags");
-            if (ImGui::BeginPopup("edit_tags")) {
-                tag_editor(entry.tags, in);
-                ImGui::EndPopup();
+            const auto start = ImGui::GetCursorScreenPos();
+            const float width = std::max(ImGui::GetTextLineHeight(), ImGui::GetContentRegionAvail().x);
+            const float row_height = layout_row(entry, *in.compact_tags, start, width, nullptr);
+            ImGui::Selectable("##media", is_sel, ImGuiSelectableFlags_None, ImVec2(width, row_height));
+            auto* draw = ImGui::GetWindowDrawList();
+            if (i == target) {
+                if (start.y < draw->GetClipRectMin().y || row_height > ImGui::GetWindowHeight())
+                    ImGui::SetScrollHereY(0);
+                else if (start.y + row_height > draw->GetClipRectMax().y)
+                    ImGui::SetScrollHereY(1);
             }
-            ImGui::SameLine();
-
-            // Selectable for the label -- also serves as drag source/target
-            if (is_sel)
-                ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.40f, 0.80f, 1.00f, 1.00f));
-            ImGui::Selectable(entry.display_label.c_str(), is_sel,
-                              ImGuiSelectableFlags_AllowOverlap);
-            if (is_sel) ImGui::PopStyleColor();
+            if (ImGui::IsItemVisible()) layout_row(entry, *in.compact_tags, start, width, draw);
 
             // Shift+click on the Selectable triggers range selection.
             // Plain click toggles the entry (or group) and updates the
@@ -417,10 +542,6 @@ void render_image_list(const ImageListInputs& in) {
                     in.on_click_entry(i);
                     if (in.last_clicked_index) *in.last_clicked_index = i;
                 }
-            }
-
-            if (ImGui::IsItemHovered()) {
-                ImGui::SetTooltip("%s", entry.path.c_str());
             }
 
             // Drag source
@@ -444,6 +565,15 @@ void render_image_list(const ImageListInputs& in) {
                     tag_editor(entry.tags, in);
                     ImGui::EndMenu();
                 }
+                const bool local = entry.has_local_source();
+                ImGui::BeginDisabled(!local);
+                if (ImGui::MenuItem("Show in File Explorer") && in.on_reveal_file) in.on_reveal_file(i);
+                if (!local && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+                    ImGui::SetTooltip("Requires an original local file, not a cached URL");
+                if (ImGui::MenuItem("Save As...") && in.on_save_as) in.on_save_as(i);
+                if (!local && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+                    ImGui::SetTooltip("Requires an original local file, not a cached URL");
+                ImGui::EndDisabled();
                 // Only YUV streams can have their decoder parameters
                 // re-edited after load; other sources (still images)
                 // don't have user-visible parameters.
@@ -529,8 +659,6 @@ void render_image_list(const ImageListInputs& in) {
                 ImGui::EndPopup();
             }
 
-            if (i < static_cast<int>(entries.size()) && !entries[i].tags.empty())
-                tag_summary(entries[i].tags);
             ImGui::PopID();
         }
         if (previous < 0 && !in.tag_filter->empty())

@@ -2,6 +2,7 @@
 
 #ifdef _WIN32
 #include <windows.h>
+#include <shlobj.h>
 #endif
 
 #include <cstdlib>
@@ -9,6 +10,18 @@
 
 namespace idiff {
 namespace platform {
+
+std::string reveal_file(const std::filesystem::path& path) {
+    PIDLIST_ABSOLUTE item = nullptr;
+    HRESULT result = SHParseDisplayName(path.c_str(), nullptr, &item, 0, nullptr);
+    if (SUCCEEDED(result)) {
+        result = SHOpenFolderAndSelectItems(item, 0, nullptr, 0);
+        CoTaskMemFree(item);
+    }
+    if (FAILED(result)) return "Cannot reveal file in Explorer: " +
+        std::system_category().message(HRESULT_CODE(result));
+    return {};
+}
 
 float get_dpi_scale() {
 #ifdef _WIN32

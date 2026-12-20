@@ -7,6 +7,9 @@
 namespace idiff {
 namespace platform {
 
+// Reveal an existing absolute path. Empty result means success.
+std::string reveal_file(const std::filesystem::path& path);
+
 float get_dpi_scale();
 std::string get_resource_path();
 

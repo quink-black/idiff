@@ -132,6 +132,10 @@ struct ImageEntry {
     std::vector<Measurement> measurements;
     int next_measurement_id = 1;
     ImageTags tags;
+    bool remote_source = false; // path may refer to a cached URL rather than an original file.
+    bool has_local_source() const {
+        return !remote_source && !path.empty() && path.find("://") == std::string::npos;
+    }
     int config_item = -1; // Index in the active group, independent of display order.
 };
 

@@ -6,6 +6,10 @@ Le modifiche sono raggruppate per versione.
 
 ## Modifiche non pubblicate
 
+- Media List: modifica i tag dal menu contestuale, disponi i badge colorati sotto il nome o sulla stessa riga e usa **Filters** o **Clear** con conferma per tutti i gruppi. La disposizione viene salvata separatamente dal JSON di confronto.
+- Con il focus sull’elenco in modalità Pairwise, ↑/↓ cambiano candidata senza spostare il riferimento.
+- Mostra i file locali nel gestore di sistema o copia gli originali con **Save As...**. Su Linux, se la selezione non è disponibile, si apre la cartella.
+
 - Guide aggiornate e nuove edizioni italiane con collegamenti reciproci.
 
 ## [0.8.1](https://github.com/erathaowl/idiff/tree/v0.8.1) - 2026-12-19
