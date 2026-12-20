@@ -19,7 +19,7 @@ Drag a row to reorder. Shift+click a filename for a range. Right-click for **Sel
 ### Comparison Modes
 
 - **Split** — side-by-side grid, auto-upscales different-resolution images (Lanczos / Nearest / Bilinear / Bicubic)
-- **Overlay** — slider with drag handle that wipes between the reference image and any other selected image
+- **Overlay** — drag a divider between the reference and the candidate, or rotate it with Alt+drag
 - **Difference** — pixel-level heatmap of the reference vs every other selected image, with adjustable amplification and color scheme (Gray / Inferno / Viridis / Coolwarm)
 
 The **reference image**, tagged `[Ref]` in the media list, feeds Overlay
@@ -118,6 +118,10 @@ Pairwise mode is off by default. Turning it off keeps the current selection
 and restores multi-selection. idiff remembers the setting between sessions.
 
 ![overlay](resource/overlay.png)
+
+In **Overlay**, choose **Vertical** (default), **Horizontal** or **Free**. In Free, drag the angle field or Ctrl+click to type degrees clockwise from vertical (90° is horizontal). Drag the divider to move it. Alt+drag rotates around its midpoint; hold Shift too for 15° steps. **Center** or a double-click on the divider centers it without changing the angle, zoom or pan. **Swap** exchanges the visible sides only, leaving the selection, reference and Pairwise order intact. These controls keep their state across modes and candidates during the session.
+
+**Save...** exports the visible crop at source scale with the current sides and a thin divider, without handles or controls. RPC `view.set_mode` and `view.screenshot` accept `slider`, `orientation`, `angle` and `swapped`; [see the RPC reference](docs/rpc-design.md#4-rpc-method-reference).
 
 ![diff](resource/diff.png)
 
@@ -302,7 +306,7 @@ instances, or pin one with `IDIFF_PID=<pid>`. See
 | `←` / `→` | Step one frame (with multi-frame media loaded) |
 | `[` / `]` | Previous / next group (with a comparison config loaded) |
 | `Esc` | Cancel an active zoom or measurement rectangle |
-| Double-click | Fit to content |
+| Double-click | On the Overlay divider: center it. Elsewhere: fit to content |
 
 Mouse: scroll to zoom, drag to pan.
 

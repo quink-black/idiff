@@ -4,6 +4,7 @@
 #include <imgui.h>
 
 #include "app/measurement.h"
+#include "app/overlay.h"
 #include "app/texture_types.h"
 #include "core/channel_view.h"
 
@@ -33,12 +34,12 @@ enum class GridLayout {
     RowsCols,   // User-specified columns; rows derived
 };
 
+// Borrowed for one render pass. Tile coordinates belong to the full
+// display mat, which may have been resized independently of the source.
 struct TextureTileView {
-    SDL_Texture* texture = nullptr;
-    int x = 0;
-    int y = 0;
-    int width = 0;
-    int height = 0;
+    const std::vector<TextureTile>& tiles;
+    int width;
+    int height;
 };
 
 class Viewport {
@@ -61,8 +62,8 @@ public:
                 const std::vector<int>& diff_tex_ws = {},
                 const std::vector<int>& diff_tex_hs = {},
                 const std::vector<const char*>& diff_labels = {},
-                const std::vector<std::vector<TextureTileView>>& tiles = {},
-                const std::vector<std::vector<TextureTileView>>& diff_tiles = {});
+                const std::vector<TextureTileView>& tiles = {},
+                const std::vector<TextureTileView>& diff_tiles = {});
 
     const std::vector<VisibleImageRegion>& visible_regions() const noexcept {
         return visible_regions_;
@@ -70,15 +71,8 @@ public:
 
     // The part of one slot's image that zoom/pan currently leaves on
     // screen, in normalized image coordinates (0..1 per axis).  A fully
-    // visible slot yields (0,0)-(1,1).  `split` is `overlay_slider_pos`
-    // rebased onto that window, so a window that sits entirely on one
-    // side of the divider reports 0.0 or 1.0.  Callers that only care
-    // about Split / Difference modes can ignore `split`.
-    //
-    // `overlay_slider_pos` comes from the caller rather than from the
-    // viewport's own slider so a caller that momentarily overrides the
-    // slider (RPC view.screenshot) gets a split rebased onto the same
-    // window instead of the GUI's value.
+    // visible slot yields (0,0)-(1,1). The full projected image rect
+    // maps source pixels back to screen coordinates for Overlay export.
     //
     // Returns false when no usable layout has been recorded, which is
     // the case before the first render() and again after any setter
@@ -88,10 +82,9 @@ public:
         float y0 = 0.0f;
         float x1 = 1.0f;
         float y1 = 1.0f;
-        float split = 0.5f;
+        ImVec2 image_pos, image_size;
     };
-    bool visible_window(int slot, VisibleWindow& out,
-                        float overlay_slider_pos) const;
+    bool visible_window(int slot, VisibleWindow& out) const;
 
     ComparisonMode mode() const noexcept { return mode_; }
     // The recorded cell layout describes whatever the last render()
@@ -101,6 +94,7 @@ public:
     // the mode -- must not use it.
     void set_mode(ComparisonMode mode) {
         if (mode_ == mode) return;
+        cancel_overlay_drag();
         mode_ = mode;
         layout_valid_ = false;
     }
@@ -139,10 +133,9 @@ public:
     ImVec2 viewport_origin() const noexcept { return vp_origin_; }
     ImVec2 viewport_size() const noexcept { return vp_size_; }
 
-    // Overlay split position (0..1, left vs right half).  Exposed so the
-    // "Save viewport" feature can reproduce the same split in the saved
-    // image.
-    float overlay_slider_pos() const noexcept { return slider_pos_; }
+    const OverlayState& overlay() const noexcept { return overlay_; }
+    void set_overlay(OverlayState state);
+    float overlay_slider_pos() const noexcept { return overlay_.position; }
 
     // Set the A/B overlay split position directly (0..1).  Out-of-range
     // values are clamped.  The user normally drives this by dragging
@@ -150,18 +143,15 @@ public:
     // control (RPC view.screenshot, future preset playback, tests).
     void set_overlay_slider_pos(float v);
 
-    // True when the overlay A/B slider is actively being dragged by the
-    // user (set during render_overlay, valid until the next render call).
-    bool overlay_slider_dragging() const noexcept { return slider_dragging_; }
+    void update_overlay_drag(ImVec2 origin, ImVec2 size, bool hovered);
+    void cancel_overlay_drag() { drag_ = Drag::None; }
+    bool overlay_slider_dragging() const noexcept { return drag_ != Drag::None; }
 
     // Hover info computed during render().  Valid until the next render()
     // call.  Consumers should check hover_valid() before using the values.
     //
-    // In Split mode, hover_cell_index() identifies which texture slot
-    // (0..N-1, matching the tex_ptrs order passed to render) is under
-    // the cursor.  In Overlay / Difference modes the cell index is always
-    // 0 (overlay uses the composite) and the returned pixel coordinates
-    // are in the composite image's coordinate space.
+    // The slot and native display coordinates identify the visible source,
+    // including the appropriate side of an Overlay comparison.
     bool hover_valid() const noexcept { return hover_valid_; }
     int hover_cell_index() const noexcept { return hover_cell_idx_; }
     int hover_pixel_x() const noexcept { return hover_px_x_; }
@@ -266,14 +256,15 @@ private:
     void draw_image_label(const char* label,
                            ImVec2 img_pos, ImVec2 img_size,
                            ImVec2 cell_pos, ImVec2 cell_size,
-                           bool ruler_visible);
+                           bool ruler_visible, const OverlayDivider* divider = nullptr,
+                           int slot = 0);
     void draw_selection_rect();
     void draw_tiled_image(SDL_Texture* proxy,
-                          const std::vector<TextureTileView>& tiles,
+                          const std::vector<TextureTile>& tiles,
                           int source_w, int source_h,
                           ImVec2 image_pos, ImVec2 image_size,
                           ImVec2 clip_min, ImVec2 clip_max,
-                          int slot, bool difference);
+                          int slot, bool difference, const OverlayDivider* divider = nullptr);
 
     // --- Measurement helpers ---
     //
@@ -344,7 +335,12 @@ private:
     float pan_x_ = 0.0f;
     float pan_y_ = 0.0f;
     float split_pos_ = 0.5f;
-    float slider_pos_ = 0.5f;
+    OverlayState overlay_;
+    enum class Drag { None, Move, Rotate };
+    Drag drag_ = Drag::None;
+    float grab_distance_ = 0;
+    ImVec2 pivot_, last_ray_;
+    float unsnapped_angle_ = 0;
 
     // Selection rectangle (screen coords)
     bool selecting_ = false;
@@ -400,8 +396,8 @@ private:
         int grid_cell = 0;     // which on-screen grid cell this slot occupies
     };
     std::vector<CellLayout> cell_layouts_;
-    const std::vector<std::vector<TextureTileView>>* frame_tiles_ = nullptr;
-    const std::vector<std::vector<TextureTileView>>* frame_diff_tiles_ = nullptr;
+    const std::vector<TextureTileView>* frame_tiles_ = nullptr;
+    const std::vector<TextureTileView>* frame_diff_tiles_ = nullptr;
     std::vector<VisibleImageRegion> visible_regions_;
 
     // Hover state populated during render()
@@ -409,9 +405,6 @@ private:
     int hover_cell_idx_ = -1;
     int hover_px_x_ = 0;
     int hover_px_y_ = 0;
-
-    // True when the overlay slider InvisibleButton is being dragged
-    bool slider_dragging_ = false;
 
     // Overlay toggles
     bool show_ruler_ = false;

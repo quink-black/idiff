@@ -328,16 +328,20 @@ def cmd_select(s: Session, args) -> Any:
                   {"entries": [entry_ref(e) for e in args.entries]})
 
 
+def view_options(args) -> dict:
+    return {key: getattr(args, key) for key in
+            ("mode", "slider", "orientation", "angle", "swapped")
+            if getattr(args, key) is not None}
+
+
 def cmd_view(s: Session, args) -> Any:
     applied = []
     if args.group_mode is not None:
         s.call("view.set_group_mode", {"mode": args.group_mode})
         applied.append("view.set_group_mode")
-    if args.mode is not None or args.slider is not None:
-        mode = args.mode or s.call("state.get")["view"]["mode"]
-        params: dict = {"mode": mode}
-        if args.slider is not None:
-            params["slider"] = args.slider
+    params = view_options(args)
+    if params:
+        params["mode"] = args.mode or s.call("state.get")["view"]["mode"]
         s.call("view.set_mode", params)
         applied.append("view.set_mode")
     if args.channel is not None:
@@ -385,11 +389,7 @@ def cmd_sample(s: Session, args) -> Any:
 
 
 def cmd_shot(s: Session, args) -> Any:
-    params: dict = {"path": absolutize(args.path)}
-    if args.mode is not None:
-        params["mode"] = args.mode
-    if args.slider is not None:
-        params["slider"] = args.slider
+    params = {"path": absolutize(args.path), **view_options(args)}
     return s.call("view.screenshot", params)
 
 
@@ -465,9 +465,17 @@ def build_parser() -> argparse.ArgumentParser:
                     help="select indices FROM..TO inclusive")
     sp.add_argument("--clear", action="store_true", help="select nothing")
 
+    def add_view_options(parser):
+        parser.add_argument("--mode", choices=MODES)
+        parser.add_argument("--slider", type=float, help="overlay split, 0..1")
+        parser.add_argument("--orientation", choices=("vertical", "horizontal", "free"))
+        parser.add_argument("--angle", type=float, help="degrees clockwise from vertical")
+        swap = parser.add_mutually_exclusive_group()
+        swap.add_argument("--swapped", action="store_true", default=None)
+        swap.add_argument("--no-swapped", dest="swapped", action="store_false")
+
     sp = add("view", "change how the viewport shows the selection")
-    sp.add_argument("--mode", choices=MODES)
-    sp.add_argument("--slider", type=float, help="overlay split, 0..1")
+    add_view_options(sp)
     sp.add_argument("--channel", choices=CHANNELS)
     sp.add_argument("--reveal-channel", choices=REVEAL_CHANNELS,
                     help="reveal: scalar field, e.g. chroma_rg for colour "
@@ -516,8 +524,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     sp = add("shot", "write what the viewport shows to an image file")
     sp.add_argument("path", metavar="PATH", help=".png or .jpg")
-    sp.add_argument("--mode", choices=MODES)
-    sp.add_argument("--slider", type=float)
+    add_view_options(sp)
 
     sp = add("call", "send any JSON-RPC method")
     sp.add_argument("method")

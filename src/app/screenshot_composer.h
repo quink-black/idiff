@@ -48,9 +48,8 @@ struct ComposeViewportInput {
     // when mode == Difference.  May be null in other modes.
     const DiffService* diff = nullptr;
 
-    // Overlay split position (0..1).  Only consulted when mode ==
-    // Overlay.
-    float overlay_slider_pos = 0.5f;
+    // Snapshot so RPC overrides need not mutate the live view.
+    OverlayState overlay;
 
     // Grid layout for Split / Difference modes.
     GridLayout grid_layout = GridLayout::Auto;

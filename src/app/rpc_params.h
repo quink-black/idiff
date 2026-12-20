@@ -16,8 +16,11 @@
 namespace idiff {
 
 struct ImageEntry;
+struct OverlayState;
 
 namespace rpc_params {
+
+OverlayState overlay_options(const nlohmann::json& params, OverlayState state);
 
 const nlohmann::json& require_object(const nlohmann::json& params);
 

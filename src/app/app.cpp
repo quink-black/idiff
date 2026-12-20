@@ -1473,7 +1473,7 @@ void App::save_viewport_dialog() {
     in.selection = &selection_->indices();
     in.entries = &entries_view();
     in.diff = diff_service_;
-    in.overlay_slider_pos = vport.overlay_slider_pos();
+    in.overlay = vport.overlay();
     in.grid_layout = vport.grid_layout();
     in.grid_cols = vport.grid_cols();
     in.viewport = &vport;

@@ -35,6 +35,10 @@ Fissa Ref e attiva **Pairwise mode**. Fai clic su un nome o una casella, anche i
 All’attivazione idiff conserva Ref e la prima altra immagine selezionata. Con selezione vuota parte dal primo clic. **Select Group** o il selettore JSON richiamano i riferimenti dei gruppi. Quando disattivi Pairwise, la coppia resta selezionata e puoi aggiungere altre immagini. L’opzione è inizialmente disattivata e idiff la ricorda tra le sessioni.
 
 ![Overlay](resource/overlay.png)
+
+In **Overlay** scegli **Vertical** (predefinito), **Horizontal** o **Free**. In Free trascina il campo dell’angolo o usa Ctrl+clic per digitare i gradi in senso orario dalla verticale (90° è orizzontale). Trascina il divisore per spostarlo. Alt+trascinamento lo ruota attorno al punto medio; aggiungi Maiusc per scatti di 15°. **Center** o un doppio clic sul divisore lo centrano senza cambiare angolo, zoom o inquadratura. **Swap** scambia solo i lati visibili, senza modificare selezione, riferimento o ordine Pairwise. Le impostazioni restano attive durante la sessione anche cambiando modalità o candidata.
+
+**Save...** esporta la porzione visibile alla scala della sorgente, con i lati correnti e una linea sottile, senza maniglie o controlli. I metodi RPC `view.set_mode` e `view.screenshot` accettano `slider`, `orientation`, `angle` e `swapped`; vedi il [riferimento RPC](docs/rpc-design-it.md).
 ![Diff](resource/diff.png)
 
 ### Tag e filtri
@@ -127,7 +131,7 @@ Da Channel scegli All, RGB senza trasparenza, R, G, B, Alpha (Gray), Alpha Conto
 | Ctrl+O | Apri file multimediali |
 | Ctrl+S | Esporta la vista. Per il JSON usa File → Save Comparison Config |
 | F5 | Ricarica tutti i file. Per uno solo usa Reload dal menu contestuale |
-| 0, Ctrl+0, F, doppio clic | Adatta alla vista |
+| 0, Ctrl+0, F, doppio clic | Adatta alla vista. Il doppio clic sul divisore di Overlay lo centra. |
 | Ctrl+1 … Ctrl+9 | Attiva o disattiva il flag numerico |
 | 1 … 9 | Tutti, RGB, R, G, B, alfa in grigio, contorno alfa, Y, U |
 | Spazio, ←, → | Riproduci o metti in pausa, arretra o avanza di un fotogramma |

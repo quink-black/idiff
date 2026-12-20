@@ -70,7 +70,8 @@ void render_viewport_panel(const ViewportPanelInputs& in) {
     // image first, followed by any additional selected images in their
     // natural order.
     std::vector<SDL_Texture*> tex_ptrs;
-    std::vector<std::vector<TextureTileView>> texture_tiles;
+    std::vector<TextureTileView> texture_tiles;
+    texture_tiles.reserve(selection.size());
     std::vector<int> tex_ws, tex_hs;
     std::vector<const char*> labels;
     // Hold label storage so const char* remains valid for the frame
@@ -89,11 +90,7 @@ void render_viewport_panel(const ViewportPanelInputs& in) {
         if (s < 0 || s >= static_cast<int>(entries.size())) return;
         const auto& e = entries[s];
         tex_ptrs.push_back(e.texture);
-        texture_tiles.emplace_back();
-        for (const auto& tile : e.texture_tiles) {
-            texture_tiles.back().push_back(
-                {tile.texture, tile.x, tile.y, tile.width, tile.height});
-        }
+        texture_tiles.push_back({e.texture_tiles, e.tex_w, e.tex_h});
         // Report the source image's display dimensions (SAR-adjusted),
         // not the SDL texture size.  When two selected images differ in
         // resolution, update_display_image upscales the smaller one to
@@ -162,6 +159,7 @@ void render_viewport_panel(const ViewportPanelInputs& in) {
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(4, 4));
     if (!ImGui::Begin("Viewport", nullptr,
                        ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse)) {
+        in.viewport->cancel_overlay_drag();
         ImGui::End();
         ImGui::PopStyleVar();
         return;
@@ -169,7 +167,9 @@ void render_viewport_panel(const ViewportPanelInputs& in) {
 
     auto& vp = *in.viewport;
     ImGuiIO& io = ImGui::GetIO();
-    bool hovered = ImGui::IsWindowHovered();
+    const bool window_hovered = ImGui::IsWindowHovered();
+    const bool hovered = window_hovered && (vp.mode() != ComparisonMode::Overlay ||
+        ImGui::IsMouseHoveringRect(vp.viewport_origin(), vp.viewport_origin() + vp.viewport_size()));
     bool focused = ImGui::IsWindowFocused();
 
     // --- Mouse wheel zoom with anchor at cursor position ---
@@ -185,27 +185,10 @@ void render_viewport_panel(const ViewportPanelInputs& in) {
     // --- Middle-mouse drag to pan ---
     // Suppressed while a right-click selection rectangle is being drawn so
     // the two gestures never overlap.
-    if (hovered && !vp.selecting() &&
+    if (hovered && !vp.selecting() && !vp.overlay_slider_dragging() &&
         ImGui::IsMouseDragging(ImGuiMouseButton_Middle)) {
         ImVec2 delta = io.MouseDelta;
         vp.set_pan(vp.pan_x() + delta.x, vp.pan_y() + delta.y);
-    }
-
-    // --- Left-mouse drag to pan ---
-    // In Overlay mode, the InvisibleButton over the viewport area captures
-    // left-mouse drags for the A/B slider.  Only pan when that slider is
-    // NOT being dragged, no selection is in progress, and Ctrl is NOT held
-    // (Ctrl+left-drag is selection-zoom), so all interactions remain
-    // mutually exclusive.  Also skip when Measure mode is active: the
-    // left-drag is handled by the measurement block below.
-    if (hovered && !vp.selecting() && !io.KeyCtrl &&
-        !vp.measure_mode() && !vp.measuring() &&
-        ImGui::IsMouseDragging(ImGuiMouseButton_Left)) {
-        bool overlay_slider_active = vp.overlay_slider_dragging();
-        if (!overlay_slider_active) {
-            ImVec2 delta = io.MouseDelta;
-            vp.set_pan(vp.pan_x() + delta.x, vp.pan_y() + delta.y);
-        }
     }
 
     // --- Measurement drag (Measure mode, left button) ---
@@ -269,17 +252,15 @@ void render_viewport_panel(const ViewportPanelInputs& in) {
     // --- Selection rectangle zoom (right-drag OR Ctrl+left-drag) ---
     // Ctrl+left-drag gives trackpad users a way to zoom-to-selection on
     // macOS where right-click drag is not naturally available.
-    bool sel_start_right = ImGui::IsMouseClicked(ImGuiMouseButton_Right) && hovered;
+    bool sel_start_right = ImGui::IsMouseClicked(ImGuiMouseButton_Right) && hovered && !vp.overlay_slider_dragging();
     bool sel_start_ctrl  = ImGui::IsMouseClicked(ImGuiMouseButton_Left) && hovered && io.KeyCtrl;
     // --- Shift+left-click "quick pin" for the pixel inspector ---
-    // Pure click (no drag) so it does not interfere with pan, measure,
-    // or selection-zoom drags above.  KeyShift is otherwise unused by
-    // the viewport, and we further gate on KeyCtrl / measure / sel-zoom
-    // so a future feature that claims Shift+drag stays compatible.
-    if (hovered && io.KeyShift && !io.KeyCtrl && !vp.measure_mode() &&
+    // Alt+Shift is reserved for snapped rotation.
+    bool pin_requested = false;
+    if (hovered && io.KeyShift && !io.KeyCtrl && !io.KeyAlt && !vp.measure_mode() &&
         !vp.measuring() && !vp.selecting() &&
         ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
-        if (in.on_shift_pin_click) in.on_shift_pin_click();
+        pin_requested = true;
     }
     // P key: pin the pixel under the cursor without leaving the
     // viewport.  Bare letter for one-handed use, made safe by the
@@ -292,7 +273,7 @@ void render_viewport_panel(const ViewportPanelInputs& in) {
         !io.KeyAlt && !vp.measure_mode() && !vp.measuring() &&
         !vp.selecting() &&
         ImGui::IsKeyPressed(ImGuiKey_P, /*repeat=*/false)) {
-        if (in.on_shift_pin_click) in.on_shift_pin_click();
+        pin_requested = true;
     }
     if (hovered || vp.selecting()) {
         if (!vp.selecting() && (sel_start_right || sel_start_ctrl)) {
@@ -322,7 +303,7 @@ void render_viewport_panel(const ViewportPanelInputs& in) {
     }
 
     // --- Keyboard shortcuts (when viewport is focused) ---
-    if (focused || hovered) {
+    if ((focused || hovered) && !io.WantTextInput) {
         bool ctrl = io.KeyCtrl;
         // '0' or Ctrl+0 : fit to content
         if (ImGui::IsKeyPressed(ImGuiKey_0) || ImGui::IsKeyPressed(ImGuiKey_Keypad0)) {
@@ -336,15 +317,7 @@ void render_viewport_panel(const ViewportPanelInputs& in) {
         // block above so they work even when the Viewport is not focused.
     }
 
-    // --- Double-click to fit ---
-    // Disabled in Measure mode: left-clicks there belong to the
-    // measurement drag interaction and a surprise fit would wipe the
-    // context the user is trying to measure in.
-    if (hovered && !vp.measure_mode() &&
-        ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
-        vp.fit_to_content();
-    }
-
+    const bool pair = tex_ptrs.size() >= 2 && tex_ptrs[0] && tex_ptrs[1];
     // Toolbar
     {
         ComparisonMode mode = vp.mode();
@@ -690,12 +663,40 @@ void render_viewport_panel(const ViewportPanelInputs& in) {
 
         ImGui::Separator();
 
+        // Share the hint row so Free never pushes Save or Clear Measurements off screen.
+        if (current_mode == ComparisonMode::Overlay) {
+            auto state = vp.overlay();
+            ImGui::BeginDisabled(!pair);
+            ImGui::SetNextItemWidth(ImGui::CalcTextSize("Horizontal").x + ImGui::GetFrameHeight() + 12);
+            int orientation = static_cast<int>(state.orientation);
+            if (ImGui::Combo("##orientation", &orientation, "Vertical\0Horizontal\0Free\0"))
+                state.orient(static_cast<OverlayOrientation>(orientation));
+            ImGui::SetItemTooltip("Drag the divider to move it. Alt+drag rotates; Alt+Shift snaps to 15 degrees.");
+            if (state.orientation == OverlayOrientation::Free) {
+                ImGui::SameLine();
+                ImGui::SetNextItemWidth(86);
+                ImGui::DragFloat("##angle", &state.angle, 0.25f, 0, 0, "%.2f deg");
+                ImGui::SetItemTooltip("Clockwise from vertical. Drag or Ctrl+click to type degrees.");
+            }
+            ImGui::SameLine();
+            if (ImGui::SmallButton("Center")) state.position = 0.5f;
+            ImGui::SetItemTooltip("Center without changing zoom or pan. Or double-click the divider.");
+            ImGui::SameLine();
+            if (ImGui::SmallButton("Swap")) state.swapped = !state.swapped;
+            ImGui::SetItemTooltip("Exchange the visible sides without changing the reference or selection.");
+            ImGui::EndDisabled();
+            vp.set_overlay(state);
+            ImGui::SameLine();
+        }
+
         // Hint about mouse interactions
         if (vp.measure_mode()) {
             ImGui::TextColored(ImVec4(0xFF/255.0f, 0xC8/255.0f, 0x32/255.0f, 1.00f),
                                "Measure (M held): left-drag a region | "
                                "Right-drag / Ctrl+drag: zoom to selection | "
                                "Hover a rect and click x to remove");
+        } else if (current_mode == ComparisonMode::Overlay && pair) {
+            ImGui::TextDisabled("Divider: drag to move | Alt+drag: rotate | +Shift: snap 15 deg | M: measure");
         } else {
             ImGui::TextColored(ImVec4(0.60f, 0.60f, 0.60f, 1.00f),
                                "Drag: pan | Right-drag / Ctrl+drag: zoom to selection | "
@@ -703,11 +704,33 @@ void render_viewport_panel(const ViewportPanelInputs& in) {
         }
     }
 
+    // The toolbar has established the drawable area. Claim divider gestures
+    // before pan or fit, but only after measurement and rectangle zoom.
+    const ImVec2 origin = ImGui::GetCursorScreenPos();
+    const ImVec2 size = ImGui::GetContentRegionAvail();
+    const bool inside = window_hovered && ImGui::IsMouseHoveringRect(origin, origin + size);
+    if (vp.mode() == ComparisonMode::Overlay && pair)
+        vp.update_overlay_drag(origin, size, inside);
+    else
+        vp.cancel_overlay_drag();
+    if (!vp.overlay_slider_dragging() && !vp.measure_mode() && !vp.measuring() &&
+        !vp.selecting() && (vp.mode() == ComparisonMode::Overlay ? inside : hovered)) {
+        const auto start = io.MouseClickedPos[ImGuiMouseButton_Left];
+        const bool from_canvas = start.x >= origin.x && start.x < origin.x + size.x &&
+                                 start.y >= origin.y && start.y < origin.y + size.y;
+        if (!io.KeyCtrl && ImGui::IsMouseDragging(ImGuiMouseButton_Left) &&
+            (vp.mode() != ComparisonMode::Overlay || from_canvas)) {
+            vp.set_pan(vp.pan_x() + io.MouseDelta.x, vp.pan_y() + io.MouseDelta.y);
+        }
+        if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) vp.fit_to_content();
+    }
+
     // Build diff texture/label vectors for Difference mode.  Each slot
     // is "A vs <partner>", in the same order DiffService::update()
     // populates the slot list, so metrics rows and viewport cells align.
     std::vector<SDL_Texture*> diff_tex_ptrs;
-    std::vector<std::vector<TextureTileView>> diff_texture_tiles;
+    std::vector<TextureTileView> diff_texture_tiles;
+    diff_texture_tiles.reserve(diff_service.size());
     std::vector<int> diff_tex_ws, diff_tex_hs;
     std::vector<const char*> diff_labels;
     std::vector<std::string> diff_label_storage;
@@ -725,11 +748,7 @@ void render_viewport_panel(const ViewportPanelInputs& in) {
                                     : std::string("Ref");
         for (const auto& slot : diff_service.slots()) {
             diff_tex_ptrs.push_back(slot.texture);
-            diff_texture_tiles.emplace_back();
-            for (const auto& tile : slot.texture_tiles) {
-                diff_texture_tiles.back().push_back(
-                    {tile.texture, tile.x, tile.y, tile.width, tile.height});
-            }
+            diff_texture_tiles.push_back({slot.texture_tiles, slot.tex_w, slot.tex_h});
             diff_tex_ws.push_back(slot.tex_w);
             diff_tex_hs.push_back(slot.tex_h);
             std::string partner_name;
@@ -759,6 +778,8 @@ void render_viewport_panel(const ViewportPanelInputs& in) {
     vp.render(tex_ptrs, tex_ws, tex_hs, labels,
               diff_tex_ptrs, diff_tex_ws, diff_tex_hs, diff_labels,
               texture_tiles, diff_texture_tiles);
+    // Pin the source under this frame's cursor, not the previous hover.
+    if (pin_requested && in.on_shift_pin_click) in.on_shift_pin_click();
 
     // Detect channel view mode changes triggered inside the Viewport
     // combo and mark selected entries dirty so textures are re-uploaded

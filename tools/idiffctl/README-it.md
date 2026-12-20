@@ -28,13 +28,13 @@ Dalla radice del clone esegui `python3 tools/idiffctl/idiffctl.py COMMAND`. In P
 | `load PATH...`, `rm ENTRY` | Aggiungi file o rimuovi una voce dalla libreria attiva. |
 | `ref ENTRY` | Imposta il riferimento. |
 | `select ENTRY...` | Sostituisci la selezione. In alternativa usa `--group ENTRY`, `--range FROM TO` o `--clear`. |
-| `view` | `--mode split/overlay/difference/reveal`, `--slider 0..1`, `--group-mode none/by_name/by_folder`, `--channel none/rgb/r/g/b/a/y/u/v`. Scegli un valore per opzione. |
+| `view` | `--mode split/overlay/difference/reveal`, `--slider 0..1`, `--orientation vertical/horizontal/free`, `--angle GRADI` (in senso orario dalla verticale), `--swapped` o `--no-swapped`, `--group-mode none/by_name/by_folder`, `--channel none/rgb/r/g/b/a/y/u/v`. Scegli un valore per opzione. |
 | `view` | `--zoom 1` = 1:1, `--pan-x` e `--pan-y` in pixel dello schermo. |
 | `view --mode reveal` | `--radius`, `--gain`, `--smooth` / `--no-smooth`, `--normalize` / `--no-normalize`, `--normalize-sigma`, `--palette gray/inferno/viridis/coolwarm`, `--reveal-channel luma/red/green/blue/chroma_rg/chroma_by/lab_a/lab_b`. |
 | `frame N` | Vai al fotogramma N contando da zero. |
 | `metrics [--ref ENTRY] [ENTRY...]` | Confronta le candidate col riferimento. Immagini identiche producono `identical=true` e `psnr=null`. |
 | `sample X Y [ENTRY...]` | Leggi i pixel nelle coordinate native. Verifica gli errori per singola voce. |
-| `shot PATH` | Esporta PNG o JPEG con `--mode` e `--slider` facoltativi. |
+| `shot PATH` | Esporta PNG o JPEG. `--mode` e le opzioni Overlay sopra indicate valgono solo per questa esportazione. |
 | `call METHOD [PARAMS]` | Invia una [richiesta JSON-RPC](../../docs/rpc-design-it.md). Racchiudi il JSON tra apici e usa percorsi assoluti. |
 
 Aggiorna gli indici con `state` dopo caricamenti, ordinamenti o rimozioni. Per i duplicati usa l’indice. Verifica i percorsi attesi dopo `comparison_config.load`. Per salvare i tag della configurazione usa la GUI.

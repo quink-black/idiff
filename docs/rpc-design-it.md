@@ -38,7 +38,7 @@ Su POSIX la pulizia dei socket obsoleti verifica sia la risposta sia l’esisten
 |---|---|---|
 | `app.identity` | nessuno | `{name, pid, socket, label}` |
 | `app.list_instances` | nessuno | `{self_pid, self_socket, self_label, instances:[{path,pid,alive,removed,self?,label?}]}` |
-| `state.get` | nessuno | `{identity, entries:[{index,path,filename,label,width,height,frames,frame_offset,cached_frame}], selection:[int], reference:int\|null, explicit_reference:bool, group_mode:"none"\|"by_name"\|"by_folder", group_by_name:bool, view:{mode,slider,zoom,pan_x,pan_y,channel_view,reveal:{radius,gain,smooth,channel,normalize,normalize_sigma,palette}}, timeline:{current_frame,total_frames,fps}, comparison_references:{key->path}, current_comparison_key:string\|null}` |
+| `state.get` | nessuno | `{identity, entries:[{index,path,filename,label,width,height,frames,frame_offset,cached_frame}], selection:[int], reference:int\|null, explicit_reference:bool, group_mode:"none"\|"by_name"\|"by_folder", group_by_name:bool, view:{mode,slider,orientation,angle,swapped,zoom,pan_x,pan_y,channel_view,reveal:{radius,gain,smooth,channel,normalize,normalize_sigma,palette}}, timeline:{current_frame,total_frames,fps}, comparison_references:{key->path}, current_comparison_key:string\|null}` |
 | `library.load` | `{paths:[string]}` | `{added:int, total:int}` |
 | `library.duplicate` | `{entry, frame_offset?:int}` | `{index:int, total:int}` |
 | `library.set_reference` | `{entry}` | `{}` |
@@ -50,13 +50,13 @@ Su POSIX la pulizia dei socket obsoleti verifica sia la risposta sia l’esisten
 | `selection.set` | `{indices:[int]}` oppure `{entries:[int\|string]}` | `{}` |
 | `selection.select_group` | `{entry}` | `{changed:bool, indices:[int]}` |
 | `selection.select_range` | `{from:int, to:int}` | `{changed:bool, indices:[int]}` |
-| `view.set_mode` | `{mode:"split"\|"overlay"\|"difference"\|"reveal", slider?:float}` | `{}` |
+| `view.set_mode` | `{mode:"split"\|"overlay"\|"difference"\|"reveal", slider?:float, orientation?:string, angle?:float, swapped?:bool}` | `{}` |
 | `view.set_group_mode` | `{mode:"none"\|"by_name"\|"by_folder"}` | `{}` |
 | `view.set_group_by_name` | `{enabled:bool}` | `{}` |
 | `view.set_reveal` | `{radius?:number(1..1000 px), gain?:number(0.1..1000), smooth?:bool, channel?:"luma"\|"red"\|"green"\|"blue"\|"chroma_rg"\|"chroma_by"\|"lab_a"\|"lab_b", normalize?:bool, normalize_sigma?:number(1..1000 px), palette?:"gray"\|"inferno"\|"viridis"\|"coolwarm"}` | `{}` |
 | `view.set_zoom_pan` | `{zoom?:float, pan_x?:float, pan_y?:float}` | `{}` |
 | `view.set_channel` | `{channel:"r"\|"g"\|"b"\|"a"\|"y"\|"u"\|"v"\|"none"\|"rgb"}` | `{}` |
-| `view.screenshot` | `{path:string, mode?, slider?}` | `{path,width,height,bytes}` |
+| `view.screenshot` | `{path:string, mode?, slider?, orientation?, angle?, swapped?}` | `{path,width,height,bytes}` |
 | `comparison_config.load` | `{path:string}` | `{entries:int, groups:int, current_group:int}` |
 | `comparison_config.switch_group` | `{group_index:int}` | `{entries:int, current_group:int}` |
 | `actions.set` | `{actions:[{label:string, command:[string], key?:string}]}` | `{count:int}` |
@@ -71,7 +71,8 @@ Su POSIX la pulizia dei socket obsoleti verifica sia la risposta sia l’esisten
 
 - `library.duplicate` richiede una sorgente con almeno due fotogrammi. La copia condivide il percorso. L’offset si ferma agli estremi. `library.remove` scarica una voce dalla libreria. `library.set_loader_backend` ricarica le immagini, mentre il decoder GIF segue una scelta separata.
 - `selection.set` accetta un solo elenco di indici o di voci. Verifica tutta la richiesta prima della modifica. Per una selezione libera usa `view.set_group_mode` con `none`. `view.set_group_by_name` è un alias storico.
-- Il divisore di Overlay varia da 0 a 1. In Reveal il raggio determina la scala dello sfondo, gain amplifica il residuo, smooth riduce la grana e normalize usa la grandezza locale alla scala normalize_sigma. I limiti RPC possono essere più ampi dei cursori grafici. Zoom 1 indica la scala reale e il pan è in pixel dello schermo.
+- In Overlay `slider` è limitato a 0..1 lungo la normale al divisore (0.5 lo centra). `orientation` accetta `vertical` (predefinito), `horizontal` o `free` (mantiene l’angolo). `angle` indica i gradi in senso orario dalla verticale e da solo attiva Free. Gli orientamenti fissi richiedono angoli coerenti (0 o 90). `swapped` inverte solo i lati visibili. I campi omessi mantengono i valori della sessione. `view.screenshot` applica le opzioni solo all’esportazione, con una linea sottile senza maniglie. Usa il ritaglio visibile se il layout corrisponde alla modalità richiesta, altrimenti l’intera immagine.
+- In Reveal il raggio determina la scala dello sfondo, gain amplifica il residuo, smooth riduce la grana e normalize usa la grandezza locale alla scala normalize_sigma. I limiti RPC possono essere più ampi dei cursori grafici. Zoom 1 indica la scala reale e il pan è in pixel dello schermo.
 - `metrics.compare` confronta normalmente Ref con le altre selezioni. Su immagini identiche `identical` vale true e PSNR è null. `pixel.sample` usa coordinate native, partendo dal riferimento. Un errore di decodifica, dimensioni incompatibili o coordinate fuori immagine produce un errore per la singola voce. I risultati validi restano disponibili.
 - `actions.set` sostituisce i pulsanti di sessione. Con un array vuoto restano quelli dell’utente, elencati per primi. `actions.run` restituisce il controllo all’avvio del processo. Gli argomenti sono separati e il processo riceve `IDIFF_PID`.
 - `-32602` segnala parametri errati, `-32603` un errore interno, per esempio durante la scrittura. Verifica il messaggio restituito e il metodo invocato.

@@ -35,13 +35,13 @@ From the repository root run `python3 tools/idiffctl/idiffctl.py COMMAND`. Use `
 | `load PATH...`, `rm ENTRY` | Append files or remove an entry from the running library. |
 | `ref ENTRY` | Set the reference. |
 | `select ENTRY...` | Replace the selection. Alternatives are `--group ENTRY`, `--range FROM TO` and `--clear`. |
-| `view` | `--mode split/overlay/difference/reveal`, `--slider 0..1`, `--group-mode none/by_name/by_folder`, `--channel none/rgb/r/g/b/a/y/u/v`. Pick one value per option. |
+| `view` | `--mode split/overlay/difference/reveal`, `--slider 0..1`, `--orientation vertical/horizontal/free`, `--angle DEGREES` (clockwise from vertical), `--swapped` or `--no-swapped`, `--group-mode none/by_name/by_folder`, `--channel none/rgb/r/g/b/a/y/u/v`. Pick one value per option. |
 | `view` | `--zoom 1` = 1:1, `--pan-x` and `--pan-y` in screen pixels. |
 | `view --mode reveal` | `--radius`, `--gain`, `--smooth` / `--no-smooth`, `--normalize` / `--no-normalize`, `--normalize-sigma`, `--palette gray/inferno/viridis/coolwarm`, `--reveal-channel luma/red/green/blue/chroma_rg/chroma_by/lab_a/lab_b`. |
 | `frame N` | Jump to a zero-based frame. |
 | `metrics [--ref ENTRY] [ENTRY...]` | Compare targets to the reference. Identical images yield `identical=true` and `psnr=null`. |
 | `sample X Y [ENTRY...]` | Read native pixel values. Check each result for an error. |
-| `shot PATH` | Export PNG or JPEG with optional `--mode` and `--slider`. |
+| `shot PATH` | Export PNG or JPEG. `--mode` and the Overlay options above apply only to this snapshot. |
 | `call METHOD [PARAMS]` | Send a [JSON-RPC request](../../docs/rpc-design.md). Quote the JSON and use absolute paths. |
 
 After a load, a sort or a removal, refresh indices with `state`. Use an index for duplicates. Verify the expected paths after `comparison_config.load`. Use the GUI to save configuration tags.

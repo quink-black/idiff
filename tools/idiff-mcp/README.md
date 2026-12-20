@@ -69,12 +69,12 @@ Tools that act on one entry take its `index` or, preferably, its `path`.
 | `remove_image` | Unload an entry from the library |
 | `set_selection` | Replace the selection wholesale |
 | `select_group` / `select_range` | Select an entry's group / an index range |
-| `set_view_mode` | Switch split / overlay / difference / reveal (+ optional overlay slider) |
+| `set_view_mode` | Switch split / overlay / difference / reveal (optional Overlay `slider`, `orientation`, `angle` and `swapped`) |
 | `set_group_mode` | Group the image list by name, by folder, or not at all |
 | `set_zoom_pan` / `set_channel_view` | Viewport zoom, pan and channel |
 | `metrics_compare` | PSNR / SSIM / MSE of entries against the reference |
 | `pixel_sample` | Pixel values at a native coordinate |
-| `screenshot` | Compose the viewport contents to a file |
+| `screenshot` | Compose the viewport contents to a file; mode and Overlay overrides apply only to this snapshot |
 | `list_comparisons` / `set_comparison_reference` | Per-comparison references |
 | `load_comparison_config` / `switch_comparison_group` | Comparison-config sessions |
 | `get_actions` / `set_actions` / `run_action` | List, replace and press the buttons of the actions panel |

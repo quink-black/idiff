@@ -28,7 +28,7 @@ Tool surface (mirrors idiff RPC, with friendlier names)
   set_reference              -- pin one entry as the comparison "A"
   remove_image               -- delete an entry from the library
   set_selection              -- replace the selection
-  set_view_mode              -- split | overlay | difference | reveal, optional slider
+  set_view_mode              -- split | overlay | difference | reveal, optional divider settings
   set_reveal                 -- radius / gain / smooth / palette for the reveal view
   set_group_mode             -- none | by_name | by_folder image-list grouping
   set_group_by_name          -- older boolean form of set_group_mode
@@ -169,6 +169,13 @@ def _ok(value: Any) -> list[TextContent]:
 
 # ---------------------------------------------------------------------
 # Tool listing
+
+_OVERLAY_OPTIONS = {
+    "slider": {"type": "number", "minimum": 0.0, "maximum": 1.0},
+    "orientation": {"type": "string", "enum": ["vertical", "horizontal", "free"]},
+    "angle": {"type": "number", "description": "Clockwise degrees from vertical"},
+    "swapped": {"type": "boolean"},
+}
 
 # An entry is named by `index` or by `path`; idiff rejects a call that
 # gives both or neither.
@@ -373,8 +380,8 @@ async def list_tools() -> list[Tool]:
                 "renders one heatmap per partner against the reference; "
                 "'reveal' shows each selected image as a signed "
                 "local-contrast residual for spotting faint watermarks "
-                "without a second image. The optional 'slider' (0..1) "
-                "is only meaningful in overlay mode."
+                "without a second image. Overlay uses slider (0..1), "
+                "orientation, angle and swapped. Angle alone selects free rotation."
             ),
             inputSchema={
                 "type": "object",
@@ -383,11 +390,7 @@ async def list_tools() -> list[Tool]:
                         "type": "string",
                         "enum": ["split", "overlay", "difference", "reveal"],
                     },
-                    "slider": {
-                        "type": "number",
-                        "minimum": 0.0,
-                        "maximum": 1.0,
-                    },
+                    **_OVERLAY_OPTIONS,
                 },
                 "required": ["mode"],
             },
@@ -462,8 +465,8 @@ async def list_tools() -> list[Tool]:
             name="screenshot",
             description=(
                 "Compose the current viewport contents into a single "
-                "image and write it to `path`. Optional 'mode' and "
-                "'slider' override the GUI state for this snapshot only "
+                "image and write it to `path`. Optional mode and divider "
+                "settings override the GUI state for this snapshot only "
                 "(no flicker on screen). Returns the actual file path "
                 "written, the composed dimensions, and the encoded byte "
                 "size."
@@ -479,11 +482,7 @@ async def list_tools() -> list[Tool]:
                         "type": "string",
                         "enum": ["split", "overlay", "difference", "reveal"],
                     },
-                    "slider": {
-                        "type": "number",
-                        "minimum": 0.0,
-                        "maximum": 1.0,
-                    },
+                    **_OVERLAY_OPTIONS,
                 },
                 "required": ["path"],
             },
@@ -851,8 +850,7 @@ async def call_tool(
 
     if name == "set_view_mode":
         params = {"mode": arguments["mode"]}
-        if "slider" in arguments:
-            params["slider"] = float(arguments["slider"])
+        params.update({k: arguments[k] for k in _OVERLAY_OPTIONS if k in arguments})
         return _ok(_call(instance, "view.set_mode", params))
 
     if name == "set_reveal":
@@ -878,8 +876,7 @@ async def call_tool(
         params = {"path": arguments["path"]}
         if "mode" in arguments:
             params["mode"] = arguments["mode"]
-        if "slider" in arguments:
-            params["slider"] = float(arguments["slider"])
+        params.update({k: arguments[k] for k in _OVERLAY_OPTIONS if k in arguments})
         return _ok(_call(instance, "view.screenshot", params))
 
     if name == "set_zoom_pan":

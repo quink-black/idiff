@@ -43,11 +43,11 @@ Per confrontare due file usa `load_images`, controlla `get_state`, imposta `set_
 | `set_comparison_reference` | `library.set_comparison_reference` |
 | `remove_image` | `library.remove` |
 | `set_selection` | `selection.set` |
-| `set_view_mode` | `view.set_mode` |
+| `set_view_mode` | `view.set_mode` (opzioni Overlay: `slider`, `orientation`, `angle`, `swapped`) |
 | `set_reveal` | `view.set_reveal` |
 | `set_group_mode` | `view.set_group_mode` |
 | `set_group_by_name` | `view.set_group_by_name` |
-| `screenshot` | `view.screenshot` |
+| `screenshot` | `view.screenshot` (modalità e opzioni Overlay valide solo per questa esportazione) |
 | `set_zoom_pan` | `view.set_zoom_pan` |
 | `set_channel_view` | `view.set_channel` |
 | `select_group` | `selection.select_group` |

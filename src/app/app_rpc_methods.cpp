@@ -13,12 +13,10 @@
 //   library.set_reference (index: int | path: string) -> {}
 //   library.remove        (index: int | path: string) -> {}
 //   selection.set         (indices: [int] | entries: [int|string]) -> {}
-//   view.set_mode         (mode: "split"|"overlay"|"difference",
-//                          slider?: float) -> {}
+//   view.set_mode         (mode, slider?, orientation?, angle?, swapped?) -> {}
 //   view.set_group_by_name(enabled: bool) -> {}
 //   view.screenshot       (path: string,
-//                          slider?: float,
-//                          mode?: "split"|"overlay"|"difference")
+//                          mode?, slider?, orientation?, angle?, swapped?)
 //                            -> { path: string, width: int, height: int }
 //   metrics.compare       (ref?: entry, targets?: [entry])
 //                            -> { ref: {...}, results: [...] }
@@ -276,6 +274,10 @@ void App::register_rpc_methods() {
             json view = {
                 {"mode",   mode_to_string(vp.mode())},
                 {"slider", vp.overlay_slider_pos()},
+                {"orientation", vp.overlay().orientation == OverlayOrientation::Vertical ? "vertical" :
+                                vp.overlay().orientation == OverlayOrientation::Horizontal ? "horizontal" : "free"},
+                {"angle", vp.overlay().angle},
+                {"swapped", vp.overlay().swapped},
                 {"zoom",   vp.zoom()},
                 {"pan_x",  vp.pan_x()},
                 {"pan_y",  vp.pan_y()},
@@ -616,19 +618,12 @@ void App::register_rpc_methods() {
             require_object(params);
             ComparisonMode m = parse_mode(require_string_field(params, "mode"));
             Viewport& vp = rpc_viewport();
+            vp.set_overlay(rpc_params::overlay_options(params, vp.overlay()));
             vp.set_mode(m);
             // The reveal slots (and only those) depend on the mode, so
             // a mode switch must invalidate the diff cache.
             diff_service_->mark_dirty();
 
-            auto it = params.find("slider");
-            if (it != params.end()) {
-                if (!it->is_number()) {
-                    throw RpcException(ErrorCode::InvalidParams,
-                        "slider must be a number in [0,1]");
-                }
-                vp.set_overlay_slider_pos(it->get<float>());
-            }
             return json::object();
         });
 
@@ -678,7 +673,7 @@ void App::register_rpc_methods() {
 
             Viewport& vp = rpc_viewport();
             ComparisonMode mode = vp.mode();
-            float slider = vp.overlay_slider_pos();
+            const auto overlay = rpc_params::overlay_options(params, vp.overlay());
 
             if (auto it = params.find("mode"); it != params.end()) {
                 if (!it->is_string()) {
@@ -686,13 +681,6 @@ void App::register_rpc_methods() {
                         "mode must be a string");
                 }
                 mode = parse_mode(it->get<std::string>());
-            }
-            if (auto it = params.find("slider"); it != params.end()) {
-                if (!it->is_number()) {
-                    throw RpcException(ErrorCode::InvalidParams,
-                        "slider must be a number in [0,1]");
-                }
-                slider = std::clamp(it->get<float>(), 0.0f, 1.0f);
             }
 
             int ref_idx = -1;
@@ -723,7 +711,7 @@ void App::register_rpc_methods() {
             in.selection = &selection_->indices();
             in.entries = &entries_view();
             in.diff = diff_service_;
-            in.overlay_slider_pos = slider;
+            in.overlay = overlay;
             in.grid_layout = vp.grid_layout();
             in.grid_cols = vp.grid_cols();
             in.viewport = &vp;

@@ -188,7 +188,7 @@ integer index afterwards; a path that matches both is rejected.
 
 | Method | Params | Result |
 |---|---|---|
-| `state.get` | none | `{identity, entries:[{index,path,filename,label,width,height,frames,frame_offset,cached_frame}], selection:[int], reference:int\|null, explicit_reference:bool, group_mode:"none"\|"by_name"\|"by_folder", group_by_name:bool, view:{mode,slider,zoom,pan_x,pan_y,channel_view,reveal:{radius,gain,smooth,channel,normalize,normalize_sigma,palette}}, timeline:{current_frame,total_frames,fps}, comparison_references:{key->path}, current_comparison_key:string\|null}` |
+| `state.get` | none | `{identity, entries:[{index,path,filename,label,width,height,frames,frame_offset,cached_frame}], selection:[int], reference:int\|null, explicit_reference:bool, group_mode:"none"\|"by_name"\|"by_folder", group_by_name:bool, view:{mode,slider,orientation,angle,swapped,zoom,pan_x,pan_y,channel_view,reveal:{radius,gain,smooth,channel,normalize,normalize_sigma,palette}}, timeline:{current_frame,total_frames,fps}, comparison_references:{key->path}, current_comparison_key:string\|null}` |
 
 ### Mutations
 
@@ -205,19 +205,21 @@ integer index afterwards; a path that matches both is rejected.
 | `selection.set` | `{indices:[int]}` or `{entries:[int\|string]}` | `{}` (rejected with InvalidParams when grouping is on and the indices span more than one comparison) |
 | `selection.select_group` | `{entry}` | `{changed:bool, indices:[int]}` |
 | `selection.select_range` | `{from:int, to:int}` | `{changed:bool, indices:[int]}` |
-| `view.set_mode` | `{mode:"split"\|"overlay"\|"difference"\|"reveal", slider?:float}` | `{}` |
+| `view.set_mode` | `{mode:"split"\|"overlay"\|"difference"\|"reveal", slider?:float, orientation?:string, angle?:float, swapped?:bool}` | `{}` |
 | `view.set_group_mode` | `{mode:"none"\|"by_name"\|"by_folder"}` | `{}` |
 | `view.set_group_by_name` | `{enabled:bool}` | `{}` — **deprecated alias** for `view.set_group_mode` (mapped to `none`/`by_name`); kept so old clients keep working |
 | `view.set_reveal` | `{radius?:number(1..1000 px), gain?:number(0.1..1000), smooth?:bool, channel?:"luma"\|"red"\|"green"\|"blue"\|"chroma_rg"\|"chroma_by"\|"lab_a"\|"lab_b", normalize?:bool, normalize_sigma?:number(1..1000 px), palette?:"gray"\|"inferno"\|"viridis"\|"coolwarm"}` | `{}` — all fields optional; rebuilds the Reveal view. `channel` picks the scalar field (chroma axes expose colour structure a luminance residual cancels out). `normalize` divides the residual by a blurred local magnitude, so one gain serves both flat background and textured mid-tones instead of saturating one of them |
 | `view.set_zoom_pan` | `{zoom?:float, pan_x?:float, pan_y?:float}` | `{}` — all fields optional |
 | `view.set_channel` | `{channel:"r"\|"g"\|"b"\|"a"\|"y"\|"u"\|"v"\|"none"\|"rgb"}` | `{}` |
-| `view.screenshot` | `{path:string, mode?, slider?}` | `{path,width,height,bytes}` |
+| `view.screenshot` | `{path:string, mode?, slider?, orientation?, angle?, swapped?}` | `{path,width,height,bytes}` |
 | `comparison_config.load` | `{path:string}` | `{entries:int, groups:int, current_group:int}` — JSON shape and the URL/local-mirror rules are documented in [the format guide](comparison-config-format.md) |
 | `comparison_config.switch_group` | `{group_index:int}` | `{entries:int, current_group:int}` |
 | `actions.set` | `{actions:[{label:string, command:[string], key?:string}]}` | `{count:int}` — replaces the buttons a client registered for the actions panel (`[]` removes them); `count` is the total number of buttons, including those from the user's `actions.json`. `key` is `[ctrl+][alt+][shift+]<a-z\|0-9\|f1-f12>` |
 | `actions.run` | `{index:int}` | `{}` — starts the command of button `index` of `actions.get`, as a click does; returns once the command has started. The child gets `IDIFF_PID` in its environment |
 | `timeline.set_frame` | `{frame:int}` | `{current_frame:int}` |
 | `timeline.set_frame_offset` | `{entry, offset:int}` | `{index:int, offset:int}` |
+
+**Overlay options.** `slider` is clamped to 0..1 along the directed normal (0.5 centers the divider). `orientation` accepts `vertical` (default), `horizontal` or `free` (keeps the previous angle). `angle` is clockwise degrees from vertical; supplying it alone selects Free. Fixed orientations require matching angles (0 or 90). `swapped` reverses only the visual mapping. Omitted fields keep their session values. `view.screenshot` applies overrides only to the export, including the thin divider but not its handles. A matching live layout uses the visible crop; a mode override without a matching layout uses the full canvas.
 
 ### Queries
 

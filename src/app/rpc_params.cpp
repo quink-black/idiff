@@ -1,6 +1,7 @@
 #include "app/rpc_params.h"
 
 #include "app/app.h"
+#include "app/overlay.h"
 #include "app/rpc/rpc_dispatcher.h"
 
 #include <cstdio>
@@ -50,6 +51,35 @@ const json& require_object(const json& params) {
         invalid("params must be a JSON object");
     }
     return params;
+}
+
+OverlayState overlay_options(const json& params, OverlayState state) {
+    if (auto it = params.find("slider"); it != params.end()) {
+        if (!it->is_number()) invalid("slider must be a number in [0,1]");
+        state.position = static_cast<float>(std::clamp(it->get<double>(), 0.0, 1.0));
+    }
+    if (params.contains("orientation")) {
+        const auto& value = require_string_field(params, "orientation");
+        if (value == "vertical") state.orient(OverlayOrientation::Vertical);
+        else if (value == "horizontal") state.orient(OverlayOrientation::Horizontal);
+        else if (value == "free") state.orient(OverlayOrientation::Free);
+        else invalid("orientation must be vertical, horizontal or free");
+    }
+    if (auto it = params.find("angle"); it != params.end()) {
+        if (!it->is_number() || !std::isfinite(it->get<float>()))
+            invalid("angle must be a finite number in degrees");
+        if (params.contains("orientation") && state.orientation != OverlayOrientation::Free) {
+            if (state.angle != it->get<float>()) invalid("angle conflicts with orientation");
+        } else {
+            state.orient(OverlayOrientation::Free);
+            state.angle = it->get<float>();
+        }
+    }
+    if (auto it = params.find("swapped"); it != params.end()) {
+        if (!it->is_boolean()) invalid("swapped must be a boolean");
+        state.swapped = it->get<bool>();
+    }
+    return state;
 }
 
 int require_int_field(const json& params, const char* key) {

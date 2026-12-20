@@ -23,7 +23,74 @@ void Viewport::set_zoom(float z) {
 }
 
 void Viewport::set_overlay_slider_pos(float v) {
-    slider_pos_ = std::clamp(v, 0.0f, 1.0f);
+    if (std::isfinite(v)) overlay_.position = std::clamp(v, 0.0f, 1.0f);
+}
+
+void Viewport::set_overlay(OverlayState state) {
+    if (!std::isfinite(state.angle) || !std::isfinite(state.position)) return;
+    state.orient(state.orientation);
+    state.position = std::clamp(state.position, 0.0f, 1.0f);
+    overlay_ = state;
+}
+
+void Viewport::update_overlay_drag(ImVec2 origin, ImVec2 size, bool hovered) {
+    const auto& io = ImGui::GetIO();
+    const ImVec2 mouse = io.MousePos;
+    if (!ImGui::IsMouseDown(ImGuiMouseButton_Left)) cancel_overlay_drag();
+    if (size.x < 10 || size.y < 10 || !ImGui::IsMousePosValid() || io.AppFocusLost) {
+        cancel_overlay_drag();
+        return;
+    }
+    const OverlayDivider line(origin, size, overlay_);
+    if (drag_ == Drag::None) {
+        if (!hovered || io.KeyCtrl || (io.KeyShift && !io.KeyAlt) || measure_mode_ ||
+            measuring_ || selecting_ || hover_close_hot_ || std::abs(line.distance(mouse)) > 12) return;
+        if (ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+            if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
+                set_overlay_slider_pos(0.5f);
+                drag_ = Drag::Move;
+            } else {
+                drag_ = io.KeyAlt ? Drag::Rotate : Drag::Move;
+            }
+            grab_distance_ = OverlayDivider(origin, size, overlay_).distance(mouse);
+            if (drag_ == Drag::Rotate) {
+                ImVec2 a, b;
+                line.segment(origin, origin + size, a, b);
+                pivot_ = (a + b) * 0.5f;
+                last_ray_ = mouse - pivot_;
+                unsnapped_angle_ = overlay_.angle;
+                overlay_.orient(OverlayOrientation::Free);
+            }
+        } else if (ImGui::IsMouseDown(ImGuiMouseButton_Left)) return;
+    }
+
+    const bool rotating = drag_ == Drag::Rotate || (drag_ == Drag::None && io.KeyAlt);
+    const ImVec2 n = line.normal;
+    ImGui::SetMouseCursor(rotating ? ImGuiMouseCursor_ResizeAll :
+        std::abs(n.y) < 0.38f ? ImGuiMouseCursor_ResizeEW :
+        std::abs(n.x) < 0.38f ? ImGuiMouseCursor_ResizeNS :
+        n.x * n.y > 0 ? ImGuiMouseCursor_ResizeNWSE : ImGuiMouseCursor_ResizeNESW);
+    if (drag_ == Drag::Move) {
+        if (!ImGui::IsMouseClicked(ImGuiMouseButton_Left))
+            set_overlay_slider_pos(line.position_at(mouse, grab_distance_));
+    } else if (drag_ == Drag::Rotate) {
+        const ImVec2 ray = mouse - pivot_;
+        // Accumulate signed increments, not absolute atan2 angles. Re-anchor
+        // after passing through the pivot where direction is undefined.
+        const float cross = last_ray_.x * ray.y - last_ray_.y * ray.x;
+        const float dot = last_ray_.x * ray.x + last_ray_.y * ray.y;
+        const ImVec2 step = ray - last_ray_;
+        // A fast move can cross the dead zone between sampled positions.
+        const bool crossed = dot < 0 && std::abs(cross) < 5 * std::hypot(step.x, step.y);
+        if (!crossed && std::hypot(ray.x, ray.y) >= 5 && std::hypot(last_ray_.x, last_ray_.y) >= 5)
+            unsnapped_angle_ += std::atan2(cross, dot) * 57.2957795f;
+        last_ray_ = ray;
+        const float angle = io.KeyShift ? std::round(unsnapped_angle_ / 15) * 15 : unsnapped_angle_;
+        if (angle != overlay_.angle) {
+            overlay_.angle = angle;
+            set_overlay_slider_pos(OverlayDivider(origin, size, overlay_).position_at(pivot_));
+        }
+    }
 }
 
 void Viewport::zoom_around(float new_zoom, ImVec2 anchor) {
@@ -123,8 +190,7 @@ void Viewport::draw_selection_rect() {
     dl->AddRectFilled(sel_min_, sel_max_, IM_COL32(255, 200, 50, 30));
 }
 
-bool Viewport::visible_window(int slot, VisibleWindow& out,
-                              float overlay_slider_pos) const {
+bool Viewport::visible_window(int slot, VisibleWindow& out) const {
     if (!layout_valid_) return false;
     if (slot < 0 || slot >= static_cast<int>(cell_layouts_.size())) return false;
     const CellLayout& cl = cell_layouts_[slot];
@@ -158,14 +224,8 @@ bool Viewport::visible_window(int slot, VisibleWindow& out,
     out.y0 = fraction(cell_y, img_y, disp_h);
     out.y1 = fraction(cell_y + cell_h, img_y, disp_h);
 
-    if (mode_ == ComparisonMode::Overlay) {
-        const float slider_x = vp_origin_.x + vp_size_.x * overlay_slider_pos;
-        const float at = (slider_x - img_x) / disp_w;
-        const float span = out.x1 - out.x0;
-        out.split = span > 0.0f
-                        ? std::clamp((at - out.x0) / span, 0.0f, 1.0f)
-                        : (at >= out.x1 ? 1.0f : 0.0f);
-    }
+    out.image_pos = {img_x, img_y};
+    out.image_size = {disp_w, disp_h};
     return true;
 }
 
@@ -195,8 +255,9 @@ bool Viewport::resolve_cell_at(ImVec2 screen_pt,
     // measurement is recorded against the correct source image.
     int slot = grid_idx;
     if (mode_ == ComparisonMode::Overlay && cell_layouts_.size() >= 2) {
-        float slider_screen_x = vp_origin_.x + vp_size_.x * slider_pos_;
-        slot = (screen_pt.x < slider_screen_x) ? 0 : 1;
+        if (!cell_layouts_[0].tex_w) slot = 1;
+        else if (cell_layouts_[1].tex_w)
+            slot = OverlayDivider(vp_origin_, vp_size_, overlay_).slot(screen_pt);
     }
 
     if (slot < 0 || slot >= static_cast<int>(cell_layouts_.size())) return false;
@@ -539,7 +600,7 @@ void Viewport::compute_grid(int n, GridLayout layout, int user_cols,
 void Viewport::draw_image_label(const char* label,
                                  ImVec2 img_pos, ImVec2 img_size,
                                  ImVec2 cell_pos, ImVec2 cell_size,
-                                 bool ruler_visible) {
+                                 bool ruler_visible, const OverlayDivider* divider, int slot) {
     // Labels used to sit in the top-left of the image with a solid
     // background box, which worked for "one image fills the cell" cases
     // but aggressively covered a corner of the actual image in split /
@@ -596,6 +657,18 @@ void Viewport::draw_image_label(const char* label,
         bg_color = IM_COL32(0, 0, 0, 110);
     }
 
+    if (divider) {
+        // The extreme corner maximizes clearance for the entire badge.
+        const ImVec2 n = divider->normal * (slot == int(divider->swapped) ? -1.0f : 1.0f);
+        const ImVec2 lo = cell_pos + ImVec2(ruler_visible ? 42.0f : 4.0f,
+                                            ruler_visible ? 22.0f : 4.0f);
+        const ImVec2 hi = cell_pos + cell_size - ImVec2(box_w + 4, box_h + 4);
+        if (hi.x < lo.x || hi.y < lo.y) return;
+        rect_min = {n.x > 0 ? hi.x : lo.x, n.y > 0 ? hi.y : lo.y};
+        const ImVec2 nearest = rect_min + ImVec2(n.x > 0 ? 0 : box_w, n.y > 0 ? 0 : box_h);
+        if (divider->slot(nearest) != slot || std::abs(divider->distance(nearest)) < 3) return;
+        bg_color = IM_COL32(0, 0, 0, 130);
+    }
     ImVec2 rect_max(rect_min.x + box_w, rect_min.y + box_h);
 
     ImDrawList* dl = ImGui::GetWindowDrawList();
@@ -768,20 +841,40 @@ void Viewport::draw_grid(ImVec2 img_pos, ImVec2 img_size,
 // --- Render ---
 
 void Viewport::draw_tiled_image(SDL_Texture* proxy,
-                                const std::vector<TextureTileView>& tiles,
+                                const std::vector<TextureTile>& tiles,
                                 int source_w, int source_h,
                                 ImVec2 image_pos, ImVec2 image_size,
                                 ImVec2 clip_min, ImVec2 clip_max,
-                                int slot, bool difference) {
+                                int slot, bool difference, const OverlayDivider* divider) {
     if (source_w <= 0 || source_h <= 0 ||
         image_size.x <= 0.0f || image_size.y <= 0.0f) return;
 
     ImDrawList* dl = ImGui::GetWindowDrawList();
-    if (proxy) {
-        dl->AddImage(to_tex_id(proxy), image_pos,
-                     ImVec2(image_pos.x + image_size.x,
-                            image_pos.y + image_size.y));
-    }
+    auto draw = [&](SDL_Texture* texture, ImVec2 lo, ImVec2 hi) {
+        if (hi.x <= clip_min.x || hi.y <= clip_min.y || lo.x >= clip_max.x || lo.y >= clip_max.y) return;
+        const auto id = to_tex_id(texture);
+        if (!divider) {
+            dl->AddImage(id, lo, hi);
+            return;
+        }
+        const auto polygon = divider->clip(lo, hi, slot);
+        if (polygon.count < 3) return;
+        if (polygon.full) {
+            dl->AddImage(id, lo, hi);
+            return;
+        }
+        dl->PushTexture(id);
+        const int count = 3 * (polygon.count - 2);
+        dl->PrimReserve(count, count);
+        for (int i = 2; i < polygon.count; ++i) {
+            for (int j : {0, i - 1, i}) {
+                const auto& v = polygon.vertices[j];
+                dl->PrimVtx(v.pos, v.uv, IM_COL32_WHITE);
+            }
+        }
+        dl->PopTexture();
+    };
+    if (proxy) draw(proxy, image_pos, image_pos + image_size);
 
     const float sx = image_size.x / static_cast<float>(source_w);
     const float sy = image_size.y / static_cast<float>(source_h);
@@ -793,7 +886,7 @@ void Viewport::draw_tiled_image(SDL_Texture* proxy,
             image_pos.x, image_pos.y, image_size.x, image_size.y);
         ImVec2 tile_min(projected.x0, projected.y0);
         ImVec2 tile_max(projected.x1, projected.y1);
-        dl->AddImage(to_tex_id(tile.texture), tile_min, tile_max);
+        draw(tile.texture, tile_min, tile_max);
     }
 
     if (std::min(sx, sy) < 0.5f) return;
@@ -827,8 +920,8 @@ void Viewport::render(const std::vector<SDL_Texture*>& tex_ptrs,
                       const std::vector<int>& diff_tex_ws,
                       const std::vector<int>& diff_tex_hs,
                       const std::vector<const char*>& diff_labels,
-                      const std::vector<std::vector<TextureTileView>>& tiles,
-                      const std::vector<std::vector<TextureTileView>>& diff_tiles) {
+                      const std::vector<TextureTileView>& tiles,
+                      const std::vector<TextureTileView>& diff_tiles) {
     ImVec2 avail = ImGui::GetContentRegionAvail();
     vp_origin_ = ImGui::GetCursorScreenPos();
     vp_size_ = avail;
@@ -842,7 +935,10 @@ void Viewport::render(const std::vector<SDL_Texture*>& tex_ptrs,
     frame_diff_tiles_ = &diff_tiles;
     layout_valid_ = false;
 
-    if (avail.x < 10 || avail.y < 10) return;
+    if (avail.x < 10 || avail.y < 10) {
+        cancel_overlay_drag();
+        return;
+    }
 
     content_w_ = 0;
     content_h_ = 0;
@@ -874,7 +970,6 @@ void Viewport::render(const std::vector<SDL_Texture*>& tex_ptrs,
         split_cols_ = 1;
         split_rows_ = 1;
     }
-    slider_dragging_ = false;
 
     // Rebuild per-slot tex dimensions.  Downstream measurement code
     // resolves slots through `cell_layouts_`, so the table must mirror
@@ -998,32 +1093,16 @@ void Viewport::render(const std::vector<SDL_Texture*>& tex_ptrs,
                     }
                 }
             } else if (mode_ == ComparisonMode::Overlay && !tex_ptrs.empty()) {
-                int img_w = tex_ws[0];
-                int img_h = tex_hs[0];
-                int cell = 0;
-                if (tex_ptrs.size() >= 2 && tex_ptrs[1]) {
-                    img_w = std::max(tex_ws[0], tex_ws[1]);
-                    img_h = std::max(tex_hs[0], tex_hs[1]);
-                    float slider_screen_x = vp_origin_.x + vp_size_.x * slider_pos_;
-                    cell = (mp.x < slider_screen_x) ? 0 : 1;
-                }
-                if (img_w > 0 && img_h > 0) {
-                    ImVec2 pos, size;
-                    compute_image_rect(img_w, img_h, pos, size);
-                    if (size.x > 0.0f && size.y > 0.0f) {
-                        float scale = size.x / img_w;
-                        int px = static_cast<int>((mp.x - pos.x) / scale);
-                        int py = static_cast<int>((mp.y - pos.y) / scale);
-                        int real_w = (cell == 1 && tex_ptrs.size() >= 2)
-                                         ? tex_ws[1] : tex_ws[0];
-                        int real_h = (cell == 1 && tex_ptrs.size() >= 2)
-                                         ? tex_hs[1] : tex_hs[0];
-                        if (px >= 0 && px < real_w && py >= 0 && py < real_h) {
-                            hover_valid_ = true;
-                            hover_cell_idx_ = cell;
-                            hover_px_x_ = px;
-                            hover_px_y_ = py;
-                        }
+                int slot, w, h;
+                ImVec2 origin, size;
+                if (resolve_cell_at(mp, slot, w, h, origin, size)) {
+                    float x, y;
+                    screen_to_image_px(mp, slot, w, h, origin, size, x, y);
+                    if (x >= 0 && x < w && y >= 0 && y < h) {
+                        hover_valid_ = true;
+                        hover_cell_idx_ = slot;
+                        hover_px_x_ = static_cast<int>(x);
+                        hover_px_y_ = static_cast<int>(y);
                     }
                 }
             } else if ((mode_ == ComparisonMode::Difference ||
@@ -1069,6 +1148,14 @@ void Viewport::render(const std::vector<SDL_Texture*>& tex_ptrs,
 
     dl->PopClipRect();
 
+    if (overlay_slider_dragging()) {
+        // Claim only the original hit, so dragging the divider cannot move
+        // an undocked window. No rectangular hit area spans the diagonal.
+        const auto start = ImGui::GetIO().MouseClickedPos[ImGuiMouseButton_Left];
+        ImGui::SetCursorScreenPos(start - ImVec2(1, 1));
+        ImGui::InvisibleButton("##overlay_grab", {2, 2});
+        ImGui::SetCursorScreenPos(vp_origin_);
+    }
     ImGui::Dummy(avail);
 }
 
@@ -1118,10 +1205,9 @@ void Viewport::render_split(const std::vector<SDL_Texture*>& tex_ptrs,
 
         dl->PushClipRect(ImVec2(cell_x, cell_y),
                          ImVec2(cell_x + cell_w, cell_y + cell_h), true);
-        static const std::vector<TextureTileView> no_tiles;
-        const auto& image_tiles =
-            frame_tiles_ && i < static_cast<int>(frame_tiles_->size())
-                ? (*frame_tiles_)[static_cast<std::size_t>(i)] : no_tiles;
+        static const std::vector<TextureTile> no_tiles;
+        const auto& image_tiles = i < static_cast<int>(frame_tiles_->size())
+            ? (*frame_tiles_)[i].tiles : no_tiles;
         draw_tiled_image(tex_ptrs[i], image_tiles, tex_ws[i], tex_hs[i],
                          img_min, ImVec2(disp_w, disp_h),
                          ImVec2(cell_x, cell_y),
@@ -1164,96 +1250,48 @@ void Viewport::render_overlay(const std::vector<SDL_Texture*>& tex_ptrs,
                                const std::vector<int>& tex_ws,
                                const std::vector<int>& tex_hs,
                                const std::vector<const char*>& labels) {
-    int n = static_cast<int>(tex_ptrs.size());
-    if (n == 0) return;
-
+    if (cell_layouts_.empty()) return;
     ImDrawList* dl = ImGui::GetWindowDrawList();
-
-    if (n == 1 || !tex_ptrs[0]) {
-        if (tex_ptrs[0]) {
-            ImVec2 pos, size;
-            compute_image_rect(tex_ws[0], tex_hs[0], pos, size);
-            static const std::vector<TextureTileView> no_tiles;
-            const auto& image_tiles =
-                frame_tiles_ && !frame_tiles_->empty()
-                    ? (*frame_tiles_)[0] : no_tiles;
-            draw_tiled_image(tex_ptrs[0], image_tiles, tex_ws[0], tex_hs[0],
-                             pos, size, vp_origin_,
-                             ImVec2(vp_origin_.x + vp_size_.x,
-                                    vp_origin_.y + vp_size_.y), 0, false);
-            float scale = size.x / tex_ws[0];
-            if (show_grid_) draw_grid(pos, size, tex_ws[0], tex_hs[0], scale);
-            if (show_ruler_) draw_ruler(pos, size, tex_ws[0], tex_hs[0], scale, vp_origin_, vp_size_);
-            if (labels[0]) draw_image_label(labels[0], pos, size, vp_origin_, vp_size_, show_ruler_);
-        } else {
-            dl->AddText(ImVec2(vp_origin_.x + vp_size_.x * 0.5f - 60,
-                               vp_origin_.y + vp_size_.y * 0.5f),
-                        IM_COL32(255, 255, 255, 80), "Select media for overlay");
-        }
+    const bool first = cell_layouts_[0].tex_w > 0;
+    const bool second = cell_layouts_.size() > 1 && cell_layouts_[1].tex_w > 0;
+    if (!first && !second) {
+        dl->AddText(vp_origin_ + vp_size_ * 0.5f, IM_COL32(255, 255, 255, 80),
+                    "Select media for overlay");
         return;
     }
-
-    if (!tex_ptrs[1]) {
-        ImVec2 pos, size;
-        compute_image_rect(tex_ws[0], tex_hs[0], pos, size);
-        static const std::vector<TextureTileView> no_tiles;
-        const auto& image_tiles =
-            frame_tiles_ && !frame_tiles_->empty()
-                ? (*frame_tiles_)[0] : no_tiles;
-        draw_tiled_image(tex_ptrs[0], image_tiles, tex_ws[0], tex_hs[0],
-                         pos, size, vp_origin_,
-                         ImVec2(vp_origin_.x + vp_size_.x,
-                                vp_origin_.y + vp_size_.y), 0, false);
-        float scale = size.x / tex_ws[0];
-        if (show_grid_) draw_grid(pos, size, tex_ws[0], tex_hs[0], scale);
-        if (show_ruler_) draw_ruler(pos, size, tex_ws[0], tex_hs[0], scale, vp_origin_, vp_size_);
-        if (labels[0]) draw_image_label(labels[0], pos, size, vp_origin_, vp_size_, show_ruler_);
-        return;
-    }
-
-    // Two-image A/B slider overlay.
-    //
-    // tex_ws/tex_hs are the source images' native pixel sizes (e.g.
-    // A=2520x1440, B=5040x2880).  The SDL textures themselves have
-    // already been resampled by update_display_image so both share the
-    // composite size (max of A and B); that is what makes per-pixel
-    // overlay alignment well defined.  Lay the screen rect out in the
-    // composite coordinate system, then sample the full texture (UV
-    // 0..1) for each side.
-    int img_w = std::max(tex_ws[0], tex_ws[1]);
-    int img_h = std::max(tex_hs[0], tex_hs[1]);
-
+    const auto& layout = cell_layouts_[first ? 0 : 1];
+    const int img_w = layout.composite_w, img_h = layout.composite_h;
     ImVec2 pos, size;
     compute_image_rect(img_w, img_h, pos, size);
-
-    float line_x = vp_origin_.x + vp_size_.x * slider_pos_;
-
-    // Draw image B (right side)
-    {
-        dl->PushClipRect(ImVec2(line_x, vp_origin_.y),
-                         ImVec2(vp_origin_.x + vp_size_.x, vp_origin_.y + vp_size_.y), true);
-        static const std::vector<TextureTileView> no_tiles;
-        const auto& image_tiles =
-            frame_tiles_ && frame_tiles_->size() > 1
-                ? (*frame_tiles_)[1] : no_tiles;
-        draw_tiled_image(tex_ptrs[1], image_tiles, tex_ws[1], tex_hs[1],
-                         pos, size, ImVec2(line_x, vp_origin_.y),
-                         ImVec2(vp_origin_.x + vp_size_.x,
-                                vp_origin_.y + vp_size_.y), 1, false);
-        dl->PopClipRect();
-    }
-
-    // Draw image A (left side)
-    {
-        dl->PushClipRect(vp_origin_, ImVec2(line_x, vp_origin_.y + vp_size_.y), true);
-        static const std::vector<TextureTileView> no_tiles;
-        const auto& image_tiles =
-            frame_tiles_ && !frame_tiles_->empty()
-                ? (*frame_tiles_)[0] : no_tiles;
-        draw_tiled_image(tex_ptrs[0], image_tiles, tex_ws[0], tex_hs[0],
-                         pos, size, vp_origin_,
-                         ImVec2(line_x, vp_origin_.y + vp_size_.y), 0, false);
-        dl->PopClipRect();
+    const ImVec2 end = vp_origin_ + vp_size_;
+    const OverlayDivider line(vp_origin_, vp_size_, overlay_);
+    const bool pair = first && second;
+    const bool diagonal = pair && line.normal.x != 0 && line.normal.y != 0;
+    bool visible[2] = {};
+    for (int i = 0; i < static_cast<int>(cell_layouts_.size()); ++i) {
+        if (!cell_layouts_[i].tex_w) continue;
+        ImVec2 lo = vp_origin_, hi = end;
+        if (pair) {
+            // Bound tile requests by the visible part of this source. Only
+            // axis-aligned bounds are exact enough to use as a scissor.
+            const auto region = line.clip({std::max(lo.x, pos.x), std::max(lo.y, pos.y)},
+                {std::min(hi.x, pos.x + size.x), std::min(hi.y, pos.y + size.y)}, i);
+            if (region.count < 3) continue;
+            lo = hi = region.vertices[0].pos;
+            for (int j = 1; j < region.count; ++j) {
+                const auto p = region.vertices[j].pos;
+                lo = {std::min(lo.x, p.x), std::min(lo.y, p.y)};
+                hi = {std::max(hi.x, p.x), std::max(hi.y, p.y)};
+            }
+        }
+        visible[i] = true;
+        static const std::vector<TextureTile> empty;
+        const auto view = i < static_cast<int>(frame_tiles_->size())
+            ? (*frame_tiles_)[i] : TextureTileView{empty, tex_ws[i], tex_hs[i]};
+        if (pair && !diagonal) dl->PushClipRect(lo, hi, true);
+        draw_tiled_image(tex_ptrs[i], view.tiles, view.width, view.height, pos, size,
+                         lo, hi, i, false, diagonal ? &line : nullptr);
+        if (pair && !diagonal) dl->PopClipRect();
     }
 
     // Grid overlay (drawn on the composite image)
@@ -1268,69 +1306,24 @@ void Viewport::render_overlay(const std::vector<SDL_Texture*>& tex_ptrs,
         draw_ruler(pos, size, img_w, img_h, scale, vp_origin_, vp_size_);
     }
 
-    // Slider line
-    {
-        float vp_top = vp_origin_.y;
-        float vp_bot = vp_origin_.y + vp_size_.y;
-        dl->AddLine(ImVec2(line_x, vp_top),
-                    ImVec2(line_x, vp_bot),
-                    IM_COL32(255, 255, 255, 220), 2.0f);
-
-        float handle_sz = 8.0f;
-        dl->AddTriangleFilled(
-            ImVec2(line_x - handle_sz, vp_top),
-            ImVec2(line_x + handle_sz, vp_top),
-            ImVec2(line_x, vp_top + handle_sz * 1.5f),
-            IM_COL32(255, 255, 255, 220));
-        dl->AddTriangleFilled(
-            ImVec2(line_x - handle_sz, vp_bot),
-            ImVec2(line_x + handle_sz, vp_bot),
-            ImVec2(line_x, vp_bot - handle_sz * 1.5f),
-            IM_COL32(255, 255, 255, 220));
-    }
-
-    // Slider interaction
-    {
-        constexpr float slider_hit_radius = 12.0f;
-
-        float strip_x_local = line_x - vp_origin_.x - slider_hit_radius;
-        if (strip_x_local < 0) strip_x_local = 0;
-        float strip_w = slider_hit_radius * 2.0f;
-        if (strip_x_local + strip_w > vp_size_.x)
-            strip_w = vp_size_.x - strip_x_local;
-
-        ImGui::SetCursorScreenPos(ImVec2(vp_origin_.x + strip_x_local, vp_origin_.y));
-        ImGui::InvisibleButton("##overlay_slider", ImVec2(strip_w, vp_size_.y));
-        slider_dragging_ = ImGui::IsItemActive();
-        if (slider_dragging_ || ImGui::IsItemHovered()) {
-            ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeEW);
-        }
-        if (slider_dragging_) {
-            float mouse_x = ImGui::GetIO().MousePos.x - vp_origin_.x;
-            slider_pos_ = std::clamp(mouse_x / vp_size_.x, 0.0f, 1.0f);
+    if (pair) {
+        ImVec2 a, b;
+        line.segment(vp_origin_, end, a, b);
+        const ImU32 color = IM_COL32(255, 255, 255, 220);
+        const ImVec2 tangent(-line.normal.y, line.normal.x);
+        const ImVec2 half = line.normal * 8;
+        if (std::hypot(a.x - b.x, a.y - b.y) < 24) {
+            dl->AddCircleFilled((a + b) * 0.5f, 8, color);
+        } else {
+            dl->AddLine(a, b, color, 2);
+            dl->AddTriangleFilled(a - half, a + half, a + tangent * 12, color);
+            dl->AddTriangleFilled(b + half, b - half, b - tangent * 12, color);
         }
     }
-
-    // Labels.  Split the composite horizontally at the slider: A owns
-    // the left half, B owns the right half.  Feeding each half as the
-    // label's cell rect lets draw_image_label promote the badge to the
-    // area above the image when there's vertical headroom, and clamp
-    // it inside its half when there isn't.
-    if (labels[0]) {
-        float a_w = std::max(0.0f, (line_x - vp_origin_.x));
-        draw_image_label(labels[0], pos, size,
-                          vp_origin_, ImVec2(a_w, vp_size_.y), show_ruler_);
-    }
-    if (labels[1]) {
-        float slider_screen_x = vp_origin_.x + vp_size_.x * slider_pos_;
-        float b_w = std::max(0.0f, vp_origin_.x + vp_size_.x - slider_screen_x);
-        // The B half's image rect starts at the slider line; clip its
-        // effective left edge accordingly so the badge sits inside B.
-        ImVec2 b_img_pos(std::max(pos.x, slider_screen_x), pos.y);
-        ImVec2 b_img_size(pos.x + size.x - b_img_pos.x, size.y);
-        draw_image_label(labels[1], b_img_pos, b_img_size,
-                          ImVec2(slider_screen_x, vp_origin_.y),
-                          ImVec2(b_w, vp_size_.y), show_ruler_);
+    for (int i = 0; i < 2; ++i) {
+        if (visible[i] && i < static_cast<int>(labels.size()) && labels[i])
+            draw_image_label(labels[i], pos, size, vp_origin_, vp_size_, show_ruler_,
+                             pair ? &line : nullptr, i);
     }
 }
 
@@ -1394,10 +1387,9 @@ void Viewport::render_difference(const std::vector<SDL_Texture*>& diff_tex_ptrs,
 
         dl->PushClipRect(ImVec2(cell_x, cell_y),
                          ImVec2(cell_x + cell_w, cell_y + cell_h), true);
-        static const std::vector<TextureTileView> no_tiles;
-        const auto& image_tiles =
-            frame_diff_tiles_ && i < static_cast<int>(frame_diff_tiles_->size())
-                ? (*frame_diff_tiles_)[static_cast<std::size_t>(i)] : no_tiles;
+        static const std::vector<TextureTile> no_tiles;
+        const auto& image_tiles = i < static_cast<int>(frame_diff_tiles_->size())
+            ? (*frame_diff_tiles_)[i].tiles : no_tiles;
         draw_tiled_image(diff_tex_ptrs[i], image_tiles,
                          diff_tex_ws[i], diff_tex_hs[i],
                          img_min, ImVec2(disp_w, disp_h),

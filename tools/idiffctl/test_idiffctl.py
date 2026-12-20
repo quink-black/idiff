@@ -323,6 +323,16 @@ class IdiffctlTest(unittest.TestCase):
         self.assertEqual(srv.methods(), ["view.screenshot"])
         self.assertEqual(srv.calls[-1][1]["mode"], "reveal")
 
+    def test_overlay_options_for_view_and_shot(self):
+        srv = self.server(handlers={"view.set_mode": lambda p: {},
+                                    "view.screenshot": lambda p: {}})
+        self.run_cli("view", "--mode", "overlay", "--angle", "-35", "--swapped")
+        self.assertEqual(srv.calls[-1], ("view.set_mode", {
+            "mode": "overlay", "angle": -35, "swapped": True}))
+        self.run_cli("shot", "test.png", "--orientation", "horizontal", "--no-swapped")
+        self.assertEqual(srv.calls[-1], ("view.screenshot", {
+            "path": os.path.abspath("test.png"), "orientation": "horizontal", "swapped": False}))
+
     def test_view_slider_alone_keeps_the_current_mode(self):
         srv = self.server(handlers={"view.set_mode": lambda p: {}})
         self.run_cli("view", "--slider", "0.25")

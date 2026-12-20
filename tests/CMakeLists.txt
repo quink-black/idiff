@@ -28,6 +28,9 @@ add_executable(idiff_tests
     test_idle_policy.cpp
     test_lazy_load_cache.cpp
     # test_logging_integration.cpp  # FIXME: linking issue with ImageLibrary::upload
+    test_overlay.cpp
+    ${CMAKE_SOURCE_DIR}/src/app/viewport.cpp
+    ${CMAKE_SOURCE_DIR}/src/app/screenshot_composer.cpp
     ${CMAKE_SOURCE_DIR}/src/app/settings.cpp
     ${CMAKE_SOURCE_DIR}/src/app/ui/image_list.cpp
     # Pixel sampler is exercised by test_pixel_sampler.cpp

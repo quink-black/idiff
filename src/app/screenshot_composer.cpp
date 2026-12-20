@@ -1,8 +1,3 @@
-// Implementation of compose_viewport().  Logic lifted verbatim from
-// the previous body of App::save_viewport_dialog(); the only change
-// is that I/O (file dialog, status reporter) and viewport-mode lookup
-// have been hoisted to the caller.
-
 #include "app/screenshot_composer.h"
 
 #include "app/viewport.h"
@@ -50,17 +45,12 @@ void set_error(std::string* sink, const char* msg) {
 // Restrict `src` to the window the viewport shows, expressed in
 // normalized image coordinates.  Cropping keeps the export at the
 // source resolution instead of resampling the on-screen pixels.
-cv::Mat crop_to_window(const cv::Mat& src, const Viewport::VisibleWindow& w) {
-    if (src.empty()) return src;
-    const int x0 = std::clamp(
-        static_cast<int>(std::floor(w.x0 * src.cols)), 0, src.cols - 1);
-    const int y0 = std::clamp(
-        static_cast<int>(std::floor(w.y0 * src.rows)), 0, src.rows - 1);
-    const int x1 = std::clamp(
-        static_cast<int>(std::ceil(w.x1 * src.cols)), x0 + 1, src.cols);
-    const int y1 = std::clamp(
-        static_cast<int>(std::ceil(w.y1 * src.rows)), y0 + 1, src.rows);
-    return src(cv::Rect(x0, y0, x1 - x0, y1 - y0));
+cv::Rect window_rect(cv::Size size, const Viewport::VisibleWindow& w) {
+    const int x0 = std::clamp(int(std::floor(w.x0 * size.width)), 0, size.width - 1);
+    const int y0 = std::clamp(int(std::floor(w.y0 * size.height)), 0, size.height - 1);
+    const int x1 = std::clamp(int(std::ceil(w.x1 * size.width)), x0 + 1, size.width);
+    const int y1 = std::clamp(int(std::ceil(w.y1 * size.height)), y0 + 1, size.height);
+    return {x0, y0, x1 - x0, y1 - y0};
 }
 
 } // namespace
@@ -105,17 +95,19 @@ cv::Mat compose_viewport(const ComposeViewportInput& in,
     auto slot_window = [&](int slot) -> std::optional<Viewport::VisibleWindow> {
         if (!in.viewport || in.viewport->mode() != in.mode) return std::nullopt;
         Viewport::VisibleWindow w;
-        if (!in.viewport->visible_window(slot, w, in.overlay_slider_pos)) {
+        if (!in.viewport->visible_window(slot, w)) {
             return std::nullopt;
         }
         return w;
     };
     auto cropped = [&](const cv::Mat& m, int slot) -> cv::Mat {
         auto w = slot_window(slot);
-        return w ? crop_to_window(m, *w) : m;
+        return w && !m.empty() ? m(window_rect(m.size(), *w)) : m;
     };
-    for (int i = 0; i < static_cast<int>(slot_mats.size()); i++) {
-        slot_mats[i] = cropped(slot_mats[i], i);
+    if (in.mode != ComparisonMode::Overlay) {
+        for (int i = 0; i < static_cast<int>(slot_mats.size()); i++) {
+            slot_mats[i] = cropped(slot_mats[i], i);
+        }
     }
 
     if (slot_mats.empty() &&
@@ -180,54 +172,54 @@ cv::Mat compose_viewport(const ComposeViewportInput& in,
         }
         composed = canvas;
     } else if (in.mode == ComparisonMode::Overlay) {
-        // Reproduce the viewport's A/B slider.  The slider is anchored
-        // to the viewport, so without a zoom it sits at slider_pos of
-        // the composite width; once a window is exported it has to be
-        // rebased onto that window, where it can fall outside entirely.
-        float slider_pos = in.overlay_slider_pos;
-        if (auto w = slot_window(0)) slider_pos = w->split;
-        cv::Mat a = slot_mats.size() >= 1 ? to_bgra8(slot_mats[0])
-                                          : cv::Mat();
-        cv::Mat b = slot_mats.size() >= 2 ? to_bgra8(slot_mats[1])
-                                          : cv::Mat();
-        if (a.empty() && b.empty()) {
-            set_error(error_message, "no images for overlay");
-            return {};
-        }
-        if (b.empty()) {
-            composed = a;  // only A selected
+        if (slot_mats.size() == 1) {
+            composed = to_bgra8(cropped(slot_mats[0], 0));
         } else {
-            int w = std::max(a.cols, b.cols);
-            int h = std::max(a.rows, b.rows);
-            cv::Mat canvas = cv::Mat::zeros(h, w, CV_8UC4);
-
-            int split = std::clamp(
-                static_cast<int>(std::round(slider_pos * w)), 0, w);
-
-            // Left half from A, right half from B.  display_image is
-            // already upscaled to the common size, but guard just in
-            // case.
-            auto blit = [](const cv::Mat& src, cv::Mat& dst,
-                           int x0, int x1) {
-                if (src.empty() || x1 <= x0) return;
-                int sw = std::min(src.cols, x1) - x0;
-                if (sw <= 0) return;
-                int sh = std::min(src.rows, dst.rows);
-                cv::Rect src_roi(x0, 0, sw, sh);
-                cv::Rect dst_roi(x0, 0, sw, sh);
-                if (x0 >= src.cols) return;
-                src(src_roi).copyTo(dst(dst_roi));
+            const cv::Size full(std::max(slot_mats[0].cols, slot_mats[1].cols),
+                                std::max(slot_mats[0].rows, slot_mats[1].rows));
+            const auto window = slot_window(0);
+            const auto roi = window ? window_rect(full, *window) : cv::Rect({}, full);
+            auto source = [&](int slot) {
+                // Normally display_image is already on the common canvas.
+                cv::Mat m = slot_mats[slot];
+                if (m.size() != full) cv::resize(m, m, full);
+                return to_bgra8(m(roi));
             };
-            blit(a, canvas, 0, split);
-            blit(b, canvas, split, w);
-
-            // Draw a thin vertical divider so the split is obvious in
-            // the saved image.
-            if (split > 0 && split < w) {
-                cv::line(canvas, {split, 0}, {split, h - 1},
-                         cv::Scalar(255, 255, 255, 255), 1);
+            ImVec2 origin, size(float(full.width), float(full.height));
+            ImVec2 lo, hi = size;
+            if (window) {
+                origin = in.viewport->viewport_origin();
+                size = in.viewport->viewport_size();
+                // Project the exact integer crop, including outward rounding.
+                const ImVec2 scale(window->image_size.x / full.width, window->image_size.y / full.height);
+                lo = window->image_pos + ImVec2(float(roi.x), float(roi.y)) * scale;
+                hi = lo + ImVec2(float(roi.width), float(roi.height)) * scale;
             }
-            composed = canvas;
+            const OverlayDivider line(origin, size, in.overlay);
+            const auto region = line.clip(lo, hi, 1);
+            // Rounding can extend the ROI past the viewport by a fraction
+            // of a pixel. At either stop the hidden side must stay hidden.
+            const bool at_stop = in.overlay.position == 0 || in.overlay.position == 1;
+            composed = source(at_stop ? line.slot(line.center) : int(region.full));
+            if (!at_stop && !region.full && region.count >= 3) {
+                cv::Mat other = source(1);
+                if (other.empty() || composed.empty()) {
+                    set_error(error_message, "unsupported overlay image format");
+                    return {};
+                }
+                auto pixel = [&](ImVec2 p) {
+                    return cv::Point(int(std::round((p.x - lo.x) * roi.width / (hi.x - lo.x))),
+                                     int(std::round((p.y - lo.y) * roi.height / (hi.y - lo.y))));
+                };
+                cv::Point points[5];
+                for (int i = 0; i < region.count; ++i) points[i] = pixel(region.vertices[i].pos);
+                cv::Mat mask = cv::Mat::zeros(roi.size(), CV_8U);
+                cv::fillConvexPoly(mask, points, region.count, cv::Scalar(255));
+                other.copyTo(composed, mask);
+                ImVec2 start, end;
+                if (line.segment(lo, hi, start, end))
+                    cv::line(composed, pixel(start), pixel(end), cv::Scalar::all(255), 1);
+            }
         }
     } else {  // Split
         int n = static_cast<int>(slot_mats.size());
