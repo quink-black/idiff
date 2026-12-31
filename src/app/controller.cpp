@@ -199,6 +199,9 @@ void AppController::sort_entries_by_name() {
             break;
     }
     selection_->apply_remap(remap);
+    // Pairwise keeps its selection when the grouping order changes.
+    // Cached diff slots still refer to the old entry indices.
+    if (pairwise_mode_) diff_->mark_dirty();
 }
 
 namespace {
@@ -251,21 +254,49 @@ std::set<int> AppController::group_indices(int index) const {
     return result;
 }
 
+void AppController::set_pairwise_mode(bool enabled) {
+    if (enabled == pairwise_mode_) return;
+    pairwise_mode_ = enabled;
+    if (enabled && !selection_->empty()) {
+        int ref = -1;
+        get_ref_index(ref);
+        mark_as_reference(ref);
+    }
+}
+
 bool AppController::select_group(int index) {
     auto group = group_indices(index);
     if (group.empty()) return false;
+    std::set<int> previous;
+    if (pairwise_mode_) previous = selection_->indices();
     bool changed = selection_->replace(std::move(group));
-    if (changed) {
-        diff_->mark_dirty();
-        on_selection_changed();
-    }
+    // Resolve the group's saved reference before trimming the selection.
     apply_comparison_reference();
-    return changed;
+    if (changed) on_selection_changed();
+    return pairwise_mode_ ? selection_->indices() != previous : changed;
 }
 
 AppController::GroupClickAction AppController::click_in_group(int index) {
+    if (index < 0 || index >= static_cast<int>(library_->all().size()))
+        return GroupClickAction::Noop;
+    if (pairwise_mode_) {
+        int ref = -1;
+        get_ref_index(ref);
+        if (ref < 0) {
+            mark_as_reference(index);
+            return GroupClickAction::Toggled;
+        }
+        if (!selection_->replace({ref, index})) return GroupClickAction::Noop;
+        selection_->set_reference(ref);
+        on_selection_changed();
+        return GroupClickAction::Toggled;
+    }
+    if (group_mode_ == GroupMode::None) {
+        selection_->toggle(index);
+        on_selection_changed();
+        return GroupClickAction::Toggled;
+    }
     auto group = group_indices(index);
-    if (group.empty()) return GroupClickAction::Noop;
 
     // Decide whether the click stays inside the currently selected
     // group or crosses over.  "Inside" means every selected index
@@ -308,6 +339,7 @@ bool AppController::select_range(int from, int to) {
     if (n == 0) return false;
     from = std::max(0, std::min(from, n - 1));
     to = std::max(0, std::min(to, n - 1));
+    if (pairwise_mode_) return click_in_group(to) != GroupClickAction::Noop;
     if (from > to) std::swap(from, to);
 
     std::set<int> range;
@@ -365,7 +397,13 @@ void AppController::mark_as_reference(int index) {
     // every previous mark is recorded in comparison_reference_ for
     // use when its comparison is revisited.
     const auto& sel = selection_->indices();
-    if (!sel.empty() && !key.empty()) {
+    if (pairwise_mode_) {
+        int ref = -1;
+        get_ref_index(ref);
+        // Promoting the candidate swaps roles. Otherwise only the old
+        // reference leaves the pair.
+        if (ref >= 0 && !selection_->contains(index)) selection_->erase(ref);
+    } else if (!sel.empty() && !key.empty()) {
         std::string active = comparison_key_of(*sel.begin());
         if (active != key && !active.empty()) {
             bool coherent = true;
@@ -404,6 +442,26 @@ void AppController::mark_as_reference(int index) {
 }
 
 void AppController::on_selection_changed() {
+    if (pairwise_mode_ && !selection_->empty()) {
+        int ref = -1;
+        get_ref_index(ref);
+        const int n = static_cast<int>(library_->all().size());
+        // Group and bulk selections may contain more than one partner.
+        if (selection_->size() > 2) {
+            std::set<int> pair{ref};
+            for (int idx : selection_->indices()) {
+                if (idx != ref && idx >= 0 && idx < n) {
+                    pair.insert(idx);
+                    break;
+                }
+            }
+            selection_->replace(std::move(pair));
+        }
+        selection_->set_reference(ref);
+        for (int idx : selection_->indices()) {
+            if (idx >= 0 && idx < n) library_->all()[idx].texture_dirty = true;
+        }
+    }
     const auto& current = selection_->indices();
 
     // Entries that left the selection go to the front of the LRU
@@ -596,8 +654,9 @@ void AppController::apply_comparison_reference() {
     if (sel.empty()) return;
 
     const auto& entries = library_->all();
-    // Use any selected entry to determine the active comparison key.
+    // A pair can span visual groups. Its reference identifies the group.
     int probe = *sel.begin();
+    if (pairwise_mode_) get_ref_index(probe);
     if (probe < 0 || probe >= static_cast<int>(entries.size())) return;
     std::string key = compute_comparison_key(entries[probe],
                                              *comparison_config_,
@@ -1017,7 +1076,7 @@ AppController::load_images(const std::vector<std::string>& paths,
     // append-style call that didn't change selection at all), make
     // sure the active comparison's recorded reference is honoured.
     // Cheap when no rule is recorded for the active comparison.
-    apply_comparison_reference();
+    if (!pairwise_mode_ || was_empty) apply_comparison_reference();
 
     return result;
 }

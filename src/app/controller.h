@@ -81,6 +81,9 @@ public:
     // case-insensitive filename sort.
     void sort_entries_by_name();
 
+    bool pairwise_mode() const noexcept { return pairwise_mode_; }
+    void set_pairwise_mode(bool enabled);
+
     // Current grouping mode.  Drives the sort strategy, the
     // group_indices() key, and the comparison_key_of() namespace.
     GroupMode group_mode() const noexcept { return group_mode_; }
@@ -94,7 +97,7 @@ public:
     std::set<int> group_indices(int index) const;
 
     // Replace the selection with all entries that share `index`'s
-    // group key.  Marks diff dirty and returns true when the
+    // group key, limited to a pair in pairwise mode. Returns true when the
     // selection actually changed.  No-op for out-of-range indices.
     bool select_group(int index);
 
@@ -108,8 +111,8 @@ public:
         Toggled,   // The single clicked entry was added / removed.
     };
 
-    // Group-aware click handler used by the Image-List panel when
-    // "Group by Name" is on.
+    // Pairwise clicks keep the reference across visual groups. Flat
+    // clicks toggle one entry. Otherwise the grouping rules are:
     //
     //   * If the current selection is empty, or contains any entry
     //     outside `index`'s group, the selection is replaced with
@@ -123,7 +126,7 @@ public:
     // Marks diff dirty whenever the selection actually changes.
     GroupClickAction click_in_group(int index);
 
-    // Select all entries in the inclusive range [from, to].
+    // In pairwise mode, treat `to` as a click. Otherwise select [from, to].
     // Replaces the current selection.  Out-of-range indices are
     // clamped; from > to is swapped.  Returns true if the selection
     // changed.
@@ -387,6 +390,8 @@ private:
     IStatusReporter* status_reporter_;
     LoaderBackend loader_backend_ = ImageLoader::default_backend();
     std::size_t frame_cache_budget_ = 512ull * 1024ull * 1024ull;
+
+    bool pairwise_mode_ = false;
 
     // Current grouping mode (ByName / ByFolder / None).  Drives sort
     // strategy, group key extraction, and comparison key namespace.
