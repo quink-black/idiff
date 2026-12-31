@@ -30,6 +30,9 @@ bool is_video_file_extension(const std::string& path) noexcept {
         ".ts", ".m4v", ".wmv", ".mpg", ".mpeg", ".3gp",
         ".mts", ".m2ts", ".vob", ".ogv", ".f4v",
         ".gif",
+        // Y4M carries geometry, frame rate and pixel format in its
+        // header, so libavformat demuxes it without a parameter dialog.
+        ".y4m",
     };
 
     for (const auto* ve : video_exts) {

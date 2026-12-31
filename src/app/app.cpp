@@ -1225,7 +1225,7 @@ void App::open_file_dialog() {
           "png,jpg,jpeg,bmp,gif,tiff,tif,webp,heic,heif,hif,avif,"
           "dng,cr2,nef,arw,"
 #ifdef IDIFF_HAVE_FFMPEG
-          "yuv,"
+          "yuv,y4m,"
 #endif
           "json,"
           "mp4,mkv,mov,avi,webm,flv,ts,m4v,wmv,mpg,mpeg,3gp" },

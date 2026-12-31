@@ -6,9 +6,12 @@ All notable changes to this project will be documented in this file.
 
 ### Added
 
+- **Y4M video**: `.y4m` files open through the FFmpeg video pipeline.
+  The stream header supplies the resolution, frame rate and pixel
+  format, so a Y4M file loads without the parameter dialog that a
+  headerless `.yuv` stream needs.
 - **Pairwise mode** keeps a fixed reference while each click in the
   media list replaces the candidate. The preference persists across sessions.
-
 - RPC clients can inspect `state.get` for `pairwise_mode` and change it
   with `view.set_pairwise_mode`.
 
