@@ -376,6 +376,8 @@ TEST_CASE("is_video_file_extension: distinguishes video from non-video paths",
         CHECK(is_video_file_extension("web.webm"));
         CHECK(is_video_file_extension("broadcast.ts"));
         CHECK(is_video_file_extension("mobile.m4v"));
+        CHECK(is_video_file_extension("clip.y4m"));
+        CHECK(is_video_file_extension("clip.Y4M"));
     }
     SECTION("non-video extensions") {
         CHECK_FALSE(is_video_file_extension("image.png"));
