@@ -2,6 +2,15 @@
 
 All notable changes to this project will be documented in this file.
 
+## [Unreleased]
+
+### Added
+
+- **Y4M video**: `.y4m` files open through the FFmpeg video pipeline.
+  The stream header supplies the resolution, frame rate and pixel
+  format, so a Y4M file loads without the parameter dialog that a
+  headerless `.yuv` stream needs.
+
 ## [0.5.0] - 2026-12-05
 
 ### Added

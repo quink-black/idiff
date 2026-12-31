@@ -58,6 +58,9 @@ directory for same-folder batches.
   for the pixel inspector, rulers, and status bar
 - **Raw YUV video streams** — configurable resolution, pixel format,
   frame stepping (requires FFmpeg)
+- **Y4M streams** (`.y4m`) — resolution, frame rate and pixel format
+  come from the stream header, so no parameter dialog is needed
+  (requires FFmpeg)
 
 ### Image Support
 
