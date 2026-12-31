@@ -120,6 +120,16 @@ if(IDIFF_HAVE_RPC AND NOT WIN32)
         set_tests_properties(idiffctl PROPERTIES
             ENVIRONMENT PYTHONDONTWRITEBYTECODE=1
         )
+        # Run the real RPC handlers with SDL2's headless software renderer.
+        if(TARGET idiff AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
+            add_test(NAME rpc_pairwise
+                COMMAND ${Python3_EXECUTABLE} -B ${CMAKE_CURRENT_SOURCE_DIR}/test_rpc_pairwise.py $<TARGET_FILE:idiff>
+            )
+            set_tests_properties(rpc_pairwise PROPERTIES
+                ENVIRONMENT "PYTHONPATH=${CMAKE_SOURCE_DIR}/tools/idiffctl"
+                TIMEOUT 60
+            )
+        endif()
     endif()
     # adapter.toml is read with tomllib, which needs Python 3.11.
     find_package(Python3 3.11 COMPONENTS Interpreter)

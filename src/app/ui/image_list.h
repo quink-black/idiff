@@ -15,6 +15,12 @@ struct ImageEntry;
 
 // Inputs to render_image_list.  Pointers are non-owning views; the
 // host owns lifetime and must keep them alive across the call.
+//
+// The renderer writes through show_image_list when the panel closes,
+// group_mode_ptr when the grouping changes, and last_clicked_index
+// when setting the range anchor. Callbacks can reorder, add or remove
+// entries and mark their textures dirty. Selection changes go through
+// the controller rather than the read-only selection view.
 struct ImageListInputs {
     std::vector<ImageEntry>* entries;
     const SelectionModel* selection;

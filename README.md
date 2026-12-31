@@ -39,6 +39,11 @@ and recall their saved references.
 Pairwise mode is off by default. Turning it off keeps the current selection
 and restores multi-selection. idiff remembers the setting between sessions.
 
+RPC clients can read `pairwise_mode` in `state.get` and call
+`view.set_pairwise_mode` with `{"enabled":true}` or `{"enabled":false}`.
+See [Pairwise selection](docs/rpc-design.md#pairwise-selection) for how
+this affects bulk selections and ranges.
+
 ![overlay](resource/overlay.png)
 
 ![diff](resource/diff.png)

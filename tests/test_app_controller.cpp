@@ -1365,6 +1365,39 @@ TEST_CASE("AppController::select_group no-op when already selected",
     REQUIRE_FALSE(changed);
 }
 
+TEST_CASE("Flat clicks toggle individual entries and evict old deselections",
+          "[controller][selection][lru]") {
+    CountingUploader uploader;
+    RecordingStatusReporter reporter;
+    idiff::AppController controller(uploader, reporter);
+    controller.set_group_mode(idiff::GroupMode::None);
+    controller.set_lru_capacity(1);
+    REQUIRE_FALSE(controller.pairwise_mode());
+    for (const char* name : {"a.png", "b.png", "c.png"}) {
+        auto entry = make_entry(name, name);
+        entry.image = std::make_unique<idiff::Image>();
+        controller.library().add(std::move(entry));
+    }
+
+    using Action = idiff::AppController::GroupClickAction;
+    const auto& entries = controller.library().all();
+    const auto& selected = controller.selection().indices();
+    for (int i = 0; i < 3; ++i) {
+        REQUIRE(controller.click_in_group(i) == Action::Toggled);
+    }
+    REQUIRE(selected == std::set<int>{0, 1, 2});
+
+    REQUIRE(controller.click_in_group(1) == Action::Toggled);
+    REQUIRE(selected == std::set<int>{0, 2});
+    REQUIRE(entries[1].image != nullptr);
+
+    REQUIRE(controller.click_in_group(0) == Action::Toggled);
+    REQUIRE(selected == std::set<int>{2});
+    REQUIRE(entries[1].image == nullptr);
+    REQUIRE(entries[0].image != nullptr);
+    REQUIRE(entries[2].image != nullptr);
+}
+
 TEST_CASE("AppController::click_in_group switches and selects all when "
           "selection is empty",
           "[controller]") {

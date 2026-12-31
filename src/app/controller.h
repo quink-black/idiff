@@ -97,7 +97,7 @@ public:
     std::set<int> group_indices(int index) const;
 
     // Replace the selection with all entries that share `index`'s
-    // group key.  Marks diff dirty and returns true when the
+    // group key, limited to a pair in pairwise mode. Returns true when the
     // selection actually changed.  No-op for out-of-range indices.
     bool select_group(int index);
 
@@ -126,7 +126,7 @@ public:
     // Marks diff dirty whenever the selection actually changes.
     GroupClickAction click_in_group(int index);
 
-    // Select all entries in the inclusive range [from, to].
+    // In pairwise mode, treat `to` as a click. Otherwise select [from, to].
     // Replaces the current selection.  Out-of-range indices are
     // clamped; from > to is swapped.  Returns true if the selection
     // changed.
@@ -391,9 +391,10 @@ private:
     LoaderBackend loader_backend_ = ImageLoader::default_backend();
     std::size_t frame_cache_budget_ = 512ull * 1024ull * 1024ull;
 
+    bool pairwise_mode_ = false;
+
     // Current grouping mode (ByName / ByFolder / None).  Drives sort
     // strategy, group key extraction, and comparison key namespace.
-    bool pairwise_mode_ = false;
     GroupMode group_mode_ = GroupMode::ByName;
 
     // Per-comparison reference map.  Keys are comparison keys (see

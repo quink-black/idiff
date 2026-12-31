@@ -9,6 +9,15 @@ All notable changes to this project will be documented in this file.
 - **Pairwise mode** keeps a fixed reference while each click in the
   media list replaces the candidate. The preference persists across sessions.
 
+- RPC clients can inspect `state.get` for `pairwise_mode` and change it
+  with `view.set_pairwise_mode`.
+
+### Changed
+
+- With grouping and Pairwise mode off, `click_in_group()` toggles only the
+  clicked entry. Flat list clicks now update the LRU cache so deselected
+  images can be evicted when the cache exceeds its limits.
+
 ## [0.5.0] - 2026-12-05
 
 ### Added

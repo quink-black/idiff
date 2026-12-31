@@ -1,12 +1,12 @@
 // Phase 1 JSON-RPC method handlers.
 //
-// Seven methods, each a closure registered against the dispatcher.
+// Each method is a closure registered against the dispatcher.
 // The closures capture `this` (App*) so they can reach App's private
 // members directly -- defining them as a member function of App
 // (App::register_rpc_methods) keeps that access path explicit.
 //
 //   state.get             () -> { entries: [...], selection: [...],
-//                                 reference: int|null, view: {...} }
+//                                 reference: int|null, pairwise_mode: bool, view: {...} }
 //   library.load          (paths: [string]) -> { added: int }
 //   library.duplicate     (entry, frame_offset?: int) -> { index: int,
 //                                                          total: int }
@@ -15,6 +15,7 @@
 //   selection.set         (indices: [int] | entries: [int|string]) -> {}
 //   view.set_mode         (mode: "split"|"overlay"|"difference",
 //                          slider?: float) -> {}
+//   view.set_pairwise_mode(enabled: bool) -> {}
 //   view.set_group_by_name(enabled: bool) -> {}
 //   view.screenshot       (path: string,
 //                          slider?: float,
@@ -89,6 +90,16 @@ using rpc_params::resolve_entries;
 using rpc_params::resolve_entry;
 
 namespace {
+
+bool require_enabled(const json& params) {
+    require_object(params);
+    auto it = params.find("enabled");
+    if (it == params.end() || !it->is_boolean()) {
+        throw RpcException(ErrorCode::InvalidParams,
+            "missing or non-boolean field: enabled");
+    }
+    return it->get<bool>();
+}
 
 ComparisonMode parse_mode(const std::string& s) {
     if (s == "split")      return ComparisonMode::Split;
@@ -333,6 +344,7 @@ void App::register_rpc_methods() {
                     selection_->has_explicit_reference()},
                 {"group_mode", group_mode_to_string(rpc_group_mode())},
                 {"group_by_name", rpc_group_by_name()},
+                {"pairwise_mode", controller_->pairwise_mode()},
                 {"view",      std::move(view)},
                 {"timeline",  std::move(timeline)},
                 {"comparison_references", std::move(crefs)},
@@ -632,6 +644,14 @@ void App::register_rpc_methods() {
             return json::object();
         });
 
+    // --- view.set_pairwise_mode ------------------------------------
+    d.register_method("view.set_pairwise_mode",
+        [this](const json& params) -> json {
+            controller_->set_pairwise_mode(require_enabled(params));
+            save_settings();
+            return json::object();
+        });
+
     // --- view.set_group_mode ---------------------------------------
     //
     // Set the image-list grouping mode -- the same enum the GUI combo
@@ -654,13 +674,7 @@ void App::register_rpc_methods() {
     // clients keep working; maps true -> by_name, false -> none.
     d.register_method("view.set_group_by_name",
         [this](const json& params) -> json {
-            require_object(params);
-            auto it = params.find("enabled");
-            if (it == params.end() || !it->is_boolean()) {
-                throw RpcException(ErrorCode::InvalidParams,
-                    "missing or non-boolean field: enabled");
-            }
-            rpc_set_group_by_name(it->get<bool>());
+            rpc_set_group_by_name(require_enabled(params));
             return json::object();
         });
 
@@ -904,7 +918,7 @@ void App::register_rpc_methods() {
 
     // --- selection.select_group -------------------------------------
     //
-    // Select all entries that share the same group as the given index.
+    // Return the group selection after any pairwise trimming.
     d.register_method("selection.select_group",
         [this](const json& params) -> json {
             require_object(params);
@@ -917,7 +931,7 @@ void App::register_rpc_methods() {
 
     // --- selection.select_range -------------------------------------
     //
-    // Select all entries in the inclusive range [from, to].
+    // Pairwise mode treats the endpoint as a click instead of a range.
     d.register_method("selection.select_range",
         [this](const json& params) -> json {
             require_object(params);
